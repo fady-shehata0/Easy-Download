@@ -142,6 +142,21 @@ powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1 -SkipInstaller
 dotnet run --project EasyDownload\EasyDownload.csproj
 ```
 
+### Install with PowerShell / WinGet
+After the WinGet Community package is approved and merged:
+
+```powershell
+winget install --id FadyShehata.EasyDownload --exact --source winget
+```
+
+Or run the repository script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-winget.ps1
+```
+
+The script uses the exact WinGet package identifier and accepts the package/source agreements.
+
 Outputs:
 - `dist-csharp\EasyDownload.exe` — self-contained portable executable
 - `dist-csharp\yt-dlp.exe`, `dist-csharp\ffmpeg.exe`
