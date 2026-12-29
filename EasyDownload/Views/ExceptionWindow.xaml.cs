@@ -1,5 +1,8 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using EasyDownload;
 using EasyDownload.Services;
 
 namespace EasyDownload.Views;
@@ -16,6 +19,8 @@ public partial class ExceptionWindow : Window
         ReasonText.Text = L["UnexpectedErrorReason"];
         DetailsLabel.Text = L["ErrorDetails"];
         CopyDetailsButton.Content = L["CopyDetails"];
+        CopySystemDetailsButton.Content = L["CopySystemDetails"];
+        OpenLogsButton.Content = L["OpenLogsFolder"];
         CloseButton.Content = L["Close"];
         if (allowContinue)
         {
@@ -31,6 +36,8 @@ public partial class ExceptionWindow : Window
         AutomationProperties.SetName(ReasonText, L["UnexpectedErrorReason"]);
         AutomationProperties.SetName(DetailsText, L["ErrorDetails"]);
         AutomationProperties.SetName(CopyDetailsButton, L["CopyDetails"]);
+        AutomationProperties.SetName(CopySystemDetailsButton, L["CopySystemDetails"]);
+        AutomationProperties.SetName(OpenLogsButton, L["OpenLogsFolder"]);
         AutomationProperties.SetName(CloseButton, L["Close"]);
         CopyDetailsButton.Focus();
     }
@@ -38,8 +45,29 @@ public partial class ExceptionWindow : Window
     private void CopyDetails_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(DetailsText.Text);
-        CopyStatus.Visibility = Visibility.Visible;
         CopyStatus.Announce(L["Copied"]);
+    }
+
+    private void CopySystemDetails_Click(object sender, RoutedEventArgs e)
+    {
+        var details = $"Easy Download {AppInfo.Version}{Environment.NewLine}" +
+                      $"{Environment.OSVersion}{Environment.NewLine}" +
+                      $".NET {Environment.Version}{Environment.NewLine}{DetailsText.Text}";
+        Clipboard.SetText(details);
+        CopyStatus.Announce(L["Copied"]);
+    }
+
+    private void OpenLogs_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(App.LogDirectory);
+            Process.Start(new ProcessStartInfo(App.LogDirectory) { UseShellExecute = true });
+        }
+        catch
+        {
+            CopyStatus.Announce(L["OpenLogsError"]);
+        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

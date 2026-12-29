@@ -25,6 +25,7 @@ public sealed class YtDlpHashMismatchException(string actual, string expected) :
 }
 
 public sealed class YtDlpChecksumMissingException : Exception;
+public sealed class YtDlpBackupCorruptException : Exception;
 
 /// <summary>Updates the bundled yt-dlp.exe from the official yt-dlp GitHub release.</summary>
 public sealed class YtDlpEngineService
@@ -46,6 +47,7 @@ public sealed class YtDlpEngineService
             "EasyDownload", "tools", "yt-dlp.exe");
 
     public static string GetBackupPath(string targetPath) => targetPath + ".previous";
+    public static string GetBackupHashPath(string targetPath) => targetPath + ".previous.sha256";
 
     public async Task<YtDlpReleaseInfo> FetchLatestAsync(CancellationToken ct = default)
     {
@@ -99,7 +101,10 @@ public sealed class YtDlpEngineService
 
             var backup = GetBackupPath(target);
             if (File.Exists(target))
+            {
                 File.Copy(target, backup, overwrite: true);
+                await File.WriteAllTextAsync(GetBackupHashPath(target), UpdateService.ComputeSha256(backup), ct).ConfigureAwait(false);
+            }
             if (File.Exists(target))
                 File.Replace(newPath, target, destinationBackupFileName: null);
             else
@@ -121,20 +126,39 @@ public sealed class YtDlpEngineService
         var backup = GetBackupPath(target);
         if (!File.Exists(backup))
             throw new FileNotFoundException();
+        var hashPath = GetBackupHashPath(target);
+        if (!File.Exists(hashPath) || !UpdateService.VerifySha256(backup, await File.ReadAllTextAsync(hashPath, ct).ConfigureAwait(false)))
+            throw new YtDlpBackupCorruptException();
         var restorePath = target + ".restore";
         try
         {
             await Task.Run(() => File.Copy(backup, restorePath, overwrite: true), ct).ConfigureAwait(false);
-            if (File.Exists(target))
-                await Task.Run(() => File.Replace(restorePath, target, destinationBackupFileName: null), ct).ConfigureAwait(false);
-            else
-                await Task.Run(() => File.Move(restorePath, target), ct).ConfigureAwait(false);
+            await ReplaceWithRetryAsync(restorePath, target, ct).ConfigureAwait(false);
             File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
             SaveLastUpdateDate(DateTime.UtcNow);
         }
         finally
         {
             try { if (File.Exists(restorePath)) File.Delete(restorePath); } catch { }
+        }
+    }
+
+    private static async Task ReplaceWithRetryAsync(string source, string target, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (File.Exists(target))
+                    File.Replace(source, target, destinationBackupFileName: null);
+                else
+                    File.Move(source, target);
+                return;
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                await Task.Delay(500, ct).ConfigureAwait(false);
+            }
         }
     }
 

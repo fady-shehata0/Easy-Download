@@ -6,6 +6,10 @@ public static class ErrorTranslator
 
     private static readonly Rule[] Rules =
     [
+        new("ErrorBotCheck", "sign in to confirm you're not a bot", "confirm you're not a bot", "not a bot"),
+        new("ErrorContentExpired", "http error 410", "this content isn't available", "no longer available, try again later"),
+        new("ErrorSsl", "certificate verify failed", "ssl: certificate", "ssl error"),
+        new("ErrorFolderAccess", "access to the path", "permission denied", "unauthorizedaccessexception"),
         new("ErrorVideoDeleted", "video unavailable", "this video has been removed", "this video is no longer available", "video has been removed", "has been deleted"),
         new("ErrorPrivate", "private video", "this video is private", "video is private", "login required: private"),
         new("ErrorGeoBlocked", "not available in your country", "not available in this country", "geo restricted", "geographic restrictions", "blocked in your country"),

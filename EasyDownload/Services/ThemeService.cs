@@ -10,6 +10,11 @@ public static class ThemeService
 
     public static void Apply(bool dark)
     {
+        if (SystemParameters.HighContrast)
+        {
+            ApplyHighContrast();
+            return;
+        }
         IsDark = dark;
         var r = Application.Current.Resources;
 
@@ -82,5 +87,22 @@ public static class ThemeService
             SetGradient("HeaderBrush", "#1F6AA5", "#0EA5E9", 45);
             SetGradient("AppBackgroundBrush", "#F4F6F9", "#E8F1FA", 45);
         }
+    }
+
+    public static void ApplyHighContrast()
+    {
+        var resources = Application.Current.Resources;
+        var window = SystemColors.WindowBrush;
+        var text = SystemColors.WindowTextBrush;
+        var accent = SystemColors.HighlightBrush;
+        foreach (var key in new[] { "BgBrush", "CardBrush", "InputBgBrush", "StatusBgBrush", "SubtleCardBrush",
+                     "SecondaryBgBrush", "SecondaryHoverBrush", "ListHoverBrush", "ListSelectedBrush" })
+            resources[key] = window;
+        foreach (var key in new[] { "TextBrush", "MutedBrush", "DangerBrush", "SuccessBrush", "WarningBrush" })
+            resources[key] = text;
+        foreach (var key in new[] { "AccentBrush", "AccentBrushDark", "HeaderBrush", "AppBackgroundBrush" })
+            resources[key] = accent;
+        foreach (var key in new[] { "BorderBrushSoft", "SubtleBorderBrush", "StatusBorderBrush", "SecondaryBorderBrush" })
+            resources[key] = SystemColors.ActiveBorderBrush;
     }
 }

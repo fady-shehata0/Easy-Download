@@ -26,7 +26,11 @@
                 <Button x:Name="ClearButton" Grid.Column="0" Style="{StaticResource DangerButton}" Click="Clear_Click" MinWidth="130" Margin="4"/>
                 <controls:LiveTextBlock x:Name="HistoryStatus" Grid.Column="1" LiveSetting="Polite" Margin="14,4"
                                         VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" FontSize="13" TextWrapping="Wrap"/>
-                <Button x:Name="CloseButton" Grid.Column="2" Click="Close_Click" MinWidth="110" Margin="4" IsCancel="True"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="OpenFolderButton" Click="OpenFolder_Click" MinWidth="120" Margin="4"/>
+                    <Button x:Name="RedownloadButton" Click="Redownload_Click" MinWidth="120" Margin="4"/>
+                    <Button x:Name="CloseButton" Click="Close_Click" MinWidth="110" Margin="4" IsCancel="True"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -35,6 +39,7 @@
                      BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" Padding="4"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                      KeyboardNavigation.DirectionalNavigation="Contained"
+                     KeyDown="HistoryList_KeyDown"
                      SelectionChanged="HistoryList_SelectionChanged">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">

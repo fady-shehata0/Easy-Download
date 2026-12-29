@@ -2,14 +2,14 @@ name: Build and Release
 
 on:
   push:
-    branches: [ main ]
-    tags: [ 'v*' ]
+    branches: [main]
+    tags: ['v*']
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -23,14 +23,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate tag version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content EasyDownload\EasyDownload.csproj)).Project.PropertyGroup.Version | Select-Object -First 1
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match csproj version $version."
+          }
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
-      - name: Run tests
+      - name: Restore
         shell: pwsh
-        run: dotnet test EasyDownload.Tests\EasyDownload.Tests.csproj --configuration Release
+        run: dotnet restore
+
+      - name: Verify formatting
+        shell: pwsh
+        run: dotnet format EasyDownload\EasyDownload.csproj --verify-no-changes --severity warn
+
+      - name: Check localization
+        shell: pwsh
+        run: ./scripts/check-localization.ps1
+
+      - name: Run tests with coverage
+        shell: pwsh
+        run: dotnet test EasyDownload.Tests\EasyDownload.Tests.csproj --configuration Release -p:DebugType=portable -p:DebugSymbols=true --collect:"XPlat Code Coverage"
 
       - name: Ensure Inno Setup
         shell: pwsh
@@ -42,7 +64,22 @@ jobs:
 
       - name: Build, publish and create installer
         shell: pwsh
+        env:
+          EASYDOWNLOAD_CERT_PFX_BASE64: ${{ secrets.EASYDOWNLOAD_CERT_PFX_BASE64 }}
+          EASYDOWNLOAD_CERT_PASSWORD: ${{ secrets.EASYDOWNLOAD_CERT_PASSWORD }}
         run: ./build-csharp.ps1
+
+      - name: Verify signature when configured
+        if: env.EASYDOWNLOAD_CERT_PFX_BASE64 != ''
+        env:
+          EASYDOWNLOAD_CERT_PFX_BASE64: ${{ secrets.EASYDOWNLOAD_CERT_PFX_BASE64 }}
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content EasyDownload\EasyDownload.csproj)).Project.PropertyGroup.Version | Select-Object -First 1
+          foreach ($file in @("dist-csharp\EasyDownload.exe", "installer-output\EasyDownload-Setup-$version.exe")) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid') { throw "$file is not validly signed: $($signature.Status)." }
+          }
 
       - name: Prepare release assets
         shell: pwsh
@@ -64,7 +101,6 @@ jobs:
           }
           $checksumLines | Out-File -Encoding ascii "release-assets\SHA256SUMS.txt"
           $version | Out-File -Encoding utf8 "release-assets\version.txt"
-          Get-ChildItem release-assets | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -73,8 +109,31 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
 
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage
+          path: '**/TestResults/**/coverage.cobertura.xml'
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: EasyDownload-Windows
+          path: release-assets
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,34 +141,16 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $version = (Get-Content release-assets\version.txt -Raw).Trim()
-          $notesFile = "docs\release-notes-$tag.md"
+          $notesFile = "docs\release-notes-$version.md"
           if (-not (Test-Path -LiteralPath $notesFile)) {
             $notesFile = "release-notes.md"
-            $template = @'
-          ## إيزي داونلود - التنزيل السهل {0}
-
-          - المثبّت: EasyDownload-Setup-{0}.exe (يدعم العربية والإنجليزية، ويتضمن yt-dlp و FFmpeg).
-          - النسخة المحمولة: EasyDownload-Portable-{0}.zip.
-          - بصمات التحقق: SHA256SUMS.txt.
-          - الترخيص: LICENSE.txt.
-
-          ## Easy Download {0}
-
-          - Installer: EasyDownload-Setup-{0}.exe (bilingual, bundles yt-dlp and FFmpeg).
-          - Portable build: EasyDownload-Portable-{0}.zip.
-          - Checksums: SHA256SUMS.txt.
-          - License: LICENSE.txt.
-          '@
-            $template -f $version | Out-File -Encoding utf8 $notesFile
+            "## Easy Download $version" | Out-File -Encoding utf8 $notesFile
           }
-          $title = "إيزي داونلود - التنزيل السهل $tag"
           gh release view $tag --repo "${{ github.repository }}" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag release-assets/* --repo "${{ github.repository }}" --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets." }
-            gh release edit $tag --repo "${{ github.repository }}" --title $title --notes-file $notesFile
-            if ($LASTEXITCODE -ne 0) { throw "Failed to update release notes." }
+            gh release edit $tag --repo "${{ github.repository }}" --title "إيزي داونلود - التنزيل السهل $tag" --notes-file $notesFile
           } else {
-            gh release create $tag release-assets/* --repo "${{ github.repository }}" --title $title --notes-file $notesFile
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create release." }
+            gh release create $tag release-assets/* --repo "${{ github.repository }}" --title "إيزي داونلود - التنزيل السهل $tag" --notes-file $notesFile
           }
+          if ($LASTEXITCODE -ne 0) { throw "Failed to publish release." }

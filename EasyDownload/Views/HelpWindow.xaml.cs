@@ -134,12 +134,12 @@ public partial class HelpWindow : Window
 
         var ffmpeg = Tools.FindFfmpeg();
         AboutFFmpegState.Text = ffmpeg != null ? L["Available"] : L["Missing"];
-        AboutFFmpegState.Foreground = ffmpeg != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        AboutFFmpegState.SetResourceReference(TextBlock.ForegroundProperty, ffmpeg != null ? "SuccessBrush" : "WarningBrush");
         AboutFFmpegPath.Text = ffmpeg ?? "—";
 
         var ytDlp = Tools.FindYtDlp();
         AboutYtDlpState.Text = ytDlp != null ? L["Available"] : L["Missing"];
-        AboutYtDlpState.Foreground = ytDlp != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        AboutYtDlpState.SetResourceReference(TextBlock.ForegroundProperty, ytDlp != null ? "SuccessBrush" : "WarningBrush");
         AboutYtDlpPath.Text = ytDlp ?? "—";
 
         CloseButton.Content = L["Close"];

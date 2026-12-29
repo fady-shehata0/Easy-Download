@@ -44,9 +44,9 @@ flowchart TD
 ```
 
 - `DownloadService` processes a queue of `DownloadJob` instances. Only one job runs at a time; pause cancels the running process and keeps partial files for resume.
-- `yt-dlp` progress lines (`[download] 42.3% ...`) are parsed for percent, size, remaining time and speed. High-frequency property changes are coalesced in `MainWindow` before touching the UI.
+- `yt-dlp` progress is emitted with the custom `@@PROG@@` template and parsed for percent, size, remaining time and speed. High-frequency property changes are coalesced in `MainWindow` before touching the UI.
 - Direct links are streamed with `HttpClient`; `Range` headers resume partial downloads when the server supports them.
-- Helper lookup order: application directory, `%LocalAppData%\EasyDownload\tools`, legacy `%LocalAppData%\SimpleDownloader\tools`, then `PATH`.
+- Helper lookup order: `%LocalAppData%\EasyDownload\tools`, the application directory, legacy `%LocalAppData%\SimpleDownloader\tools`, then `PATH`. Local application data is intentionally first so an engine update works for a standard Windows user without modifying Program Files.
 
 ### Accessibility design
 

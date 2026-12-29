@@ -38,8 +38,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="LanguageLabel" Grid.Column="0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                            <ComboBox x:Name="LanguageCombo" Grid.Column="2" VerticalContentAlignment="Center"
-                                      AutomationProperties.Name="Language">
+                            <ComboBox x:Name="LanguageCombo" Grid.Column="2" VerticalContentAlignment="Center">
                                 <ComboBoxItem Content="العربية" Tag="ar"/>
                                 <ComboBoxItem Content="English" Tag="en"/>
                             </ComboBox>
@@ -51,11 +50,21 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="FormatLabel" Grid.Column="0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                            <ComboBox x:Name="FormatCombo" Grid.Column="2" VerticalContentAlignment="Center"
-                                      AutomationProperties.Name="Default format"/>
+                            <ComboBox x:Name="FormatCombo" Grid.Column="2" VerticalContentAlignment="Center"/>
                         </Grid>
                         <CheckBox x:Name="ThemeCheck" Margin="0,16,0,0" Foreground="{DynamicResource TextBrush}"/>
                         <CheckBox x:Name="ClipboardLinkCaptureCheck" Margin="0,10,0,0" Foreground="{DynamicResource TextBrush}"/>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="190"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AnnounceProgressLabel" Grid.Column="0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                            <ComboBox x:Name="AnnounceProgressCombo" Grid.Column="2"/>
+                        </Grid>
+                        <Button x:Name="ClearClipboardHistoryButton" Style="{StaticResource SecondaryButton}"
+                                Click="ClearClipboardHistory_Click" HorizontalAlignment="Left" Margin="0,10,0,0"/>
                         <Button x:Name="ShowWelcomeButton" Style="{StaticResource SecondaryButton}"
                                 Click="ShowWelcome_Click" HorizontalAlignment="Left" Margin="0,14,0,0"/>
                     </StackPanel>
@@ -77,7 +86,8 @@
                                     Click="Browse_Click" MinWidth="100"/>
                         </Grid>
                         <CheckBox x:Name="AutoStartCheck" Margin="0,0,0,10" Foreground="{DynamicResource TextBrush}"/>
-                        <CheckBox x:Name="KeepHistoryCheck" Foreground="{DynamicResource TextBrush}"/>
+                        <CheckBox x:Name="KeepHistoryCheck" Margin="0,0,0,10" Foreground="{DynamicResource TextBrush}"/>
+                        <CheckBox x:Name="SkipQueueRestoreCheck" Foreground="{DynamicResource TextBrush}"/>
                     </StackPanel>
                 </Border>
 
@@ -92,8 +102,7 @@
                         <TextBox x:Name="UpdateHashText" IsReadOnly="True" TextWrapping="Wrap"
                                  BorderThickness="0" Background="Transparent" Padding="0"
                                  FontSize="12" Foreground="{DynamicResource MutedBrush}"
-                                 Margin="0,0,0,10" Visibility="Collapsed"
-                                 AutomationProperties.Name="Downloaded installer SHA-256"/>
+                                 Margin="0,0,0,10" Visibility="Collapsed"/>
                         <WrapPanel Margin="-4,0,-4,0">
                             <Button x:Name="CheckUpdatesButton" Click="CheckUpdates_Click" Margin="4,4" MinWidth="0" Padding="16,9"/>
                             <Button x:Name="DownloadUpdateButton" Click="DownloadUpdate_Click" Margin="4,4" MinWidth="0" Padding="16,9"
@@ -130,6 +139,16 @@
                             <TextBlock x:Name="EngineLastUpdateLabel" Grid.Column="0" Foreground="{DynamicResource TextBrush}"/>
                             <TextBlock x:Name="EngineLastUpdateText" Grid.Column="1" Foreground="{DynamicResource TextBrush}"/>
                         </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CookiesBrowserLabel" Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextBrush}"/>
+                                <ComboBox x:Name="CookiesBrowserCombo" Grid.Column="1"/>
+                            </Grid>
+                            <TextBlock x:Name="CookiesBrowserNote" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="150,0,0,10"/>
                         <controls:LiveTextBlock x:Name="EngineStatusText" LiveSetting="Polite"
                                                 TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TextBrush}"
                                                 Margin="0,0,0,10"/>

@@ -16,6 +16,8 @@ public sealed class UpdateInfo
     public string? InstallerDownloadUrl { get; init; }
     public string? ChecksumDownloadUrl { get; init; }
     public string? Error { get; init; }
+    public string? ETag { get; init; }
+    public bool NotModified { get; init; }
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
 }
 
@@ -32,11 +34,16 @@ public sealed class UpdateService
         return client;
     }
 
-    public async Task<UpdateInfo> CheckAsync(CancellationToken ct = default)
+    public async Task<UpdateInfo> CheckAsync(CancellationToken ct = default, string? etag = null)
     {
         try
         {
-            using var response = await Http.GetAsync(AppInfo.LatestReleaseApi, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, AppInfo.LatestReleaseApi);
+            if (!string.IsNullOrWhiteSpace(etag))
+                request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotModified)
+                return new UpdateInfo { CurrentVersion = AppInfo.Version, ReleaseUrl = AppInfo.ReleasesUrl, NotModified = true, ETag = etag };
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 // No published release yet, or the repository is not public yet.
@@ -50,6 +57,10 @@ public sealed class UpdateService
 
             if (!response.IsSuccessStatusCode)
             {
+                if (response.StatusCode == HttpStatusCode.Forbidden &&
+                    response.Headers.TryGetValues("X-RateLimit-Remaining", out var values) &&
+                    values.Any(value => value == "0"))
+                    return new UpdateInfo { CurrentVersion = AppInfo.Version, ReleaseUrl = AppInfo.ReleasesUrl, Error = "rate-limit" };
                 return new UpdateInfo
                 {
                     CurrentVersion = AppInfo.Version,
@@ -107,7 +118,8 @@ public sealed class UpdateService
                 ReleaseUrl = releaseUrl,
                 ReleaseNotes = notes ?? "",
                 InstallerDownloadUrl = installerUrl,
-                ChecksumDownloadUrl = checksumUrl
+                ChecksumDownloadUrl = checksumUrl,
+                ETag = response.Headers.ETag?.Tag
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

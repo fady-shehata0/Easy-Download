@@ -5,8 +5,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using Microsoft.Win32;
 using EasyDownload.Services;
+using Microsoft.Win32;
 
 namespace EasyDownload.Views;
 
@@ -16,6 +16,7 @@ public partial class SettingsWindow : Window
     private readonly UpdateService _updateService = new();
     private readonly YtDlpEngineService _engineService = new();
     private readonly Func<bool>? _downloadActive;
+    private readonly Action _clearClipboardHistory;
     private CancellationTokenSource? _updateCts;
     private CancellationTokenSource? _engineCts;
     private UpdateInfo? _lastUpdate;
@@ -43,9 +44,12 @@ public partial class SettingsWindow : Window
     public bool ClipboardLinkCapture { get; private set; }
     public bool DarkTheme { get; private set; }
     public string FormatKey { get; private set; }
+    public string AnnounceProgress { get; private set; }
+    public string CookiesBrowser { get; private set; }
+    public bool SkipQueueRestore { get; private set; }
 
     public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
-        Func<bool>? downloadActive = null)
+        string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null)
     {
         InitializeComponent();
         // Keep the dialog inside the work area on small or scaled screens.
@@ -63,7 +67,11 @@ public partial class SettingsWindow : Window
         CheckUpdates = checkUpdates;
         ClipboardLinkCapture = clipboardLinkCapture;
         FormatKey = formatKey;
+        AnnounceProgress = announceProgress;
+        CookiesBrowser = cookiesBrowser;
+        SkipQueueRestore = skipQueueRestore;
         DarkTheme = darkTheme;
+        _clearClipboardHistory = clearClipboardHistory;
         _downloadActive = downloadActive;
         FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         ApplyLanguage();
@@ -75,7 +83,10 @@ public partial class SettingsWindow : Window
         CheckUpdatesCheck.IsChecked = checkUpdates;
         ClipboardLinkCaptureCheck.IsChecked = clipboardLinkCapture;
         ThemeCheck.IsChecked = darkTheme;
+        SkipQueueRestoreCheck.IsChecked = skipQueueRestore;
         SelectFormat(formatKey);
+        SelectTaggedItem(AnnounceProgressCombo, announceProgress);
+        SelectTaggedItem(CookiesBrowserCombo, cookiesBrowser);
 
         Loaded += (_, _) =>
         {
@@ -123,6 +134,10 @@ public partial class SettingsWindow : Window
         {
             if (IsLoaded) EngineStatusText.Announce(L["EngineChecksumMissing"]);
         }
+        catch (YtDlpBackupCorruptException)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineBackupCorrupt"]);
+        }
         catch (Exception ex)
         {
             if (IsLoaded) EngineStatusText.Announce(GetEngineFailureMessage(ex, update: true));
@@ -151,6 +166,10 @@ public partial class SettingsWindow : Window
         {
             if (IsLoaded) EngineStatusText.Announce(L["EngineCanceled"]);
         }
+        catch (YtDlpBackupCorruptException)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineBackupCorrupt"]);
+        }
         catch (Exception ex)
         {
             if (IsLoaded) EngineStatusText.Announce(GetEngineFailureMessage(ex, update: false));
@@ -168,6 +187,8 @@ public partial class SettingsWindow : Window
 
     private string GetEngineFailureMessage(Exception ex, bool update)
     {
+        if (ex is IOException io && (io.HResult & 0xFFFF) is 32 or 33)
+            return L["EngineFileInUse"];
         if (ex is UnauthorizedAccessException)
             return L["EnginePermissionDenied"];
         if (ex is IOException)
@@ -202,8 +223,8 @@ public partial class SettingsWindow : Window
         {
             try
             {
-            var version = await YtDlpEngineService.GetCurrentVersionAsync(found);
-            EngineCurrentVersionText.Text = string.IsNullOrWhiteSpace(version) ? L["Available"] : version;
+                var version = await YtDlpEngineService.GetCurrentVersionAsync(found);
+                EngineCurrentVersionText.Text = string.IsNullOrWhiteSpace(version) ? L["Available"] : version;
             }
             catch
             {
@@ -261,11 +282,14 @@ public partial class SettingsWindow : Window
         FormatLabel.Text = L["SettingsFormat"];
         ThemeCheck.Content = L["SettingsTheme"];
         ClipboardLinkCaptureCheck.Content = L["SettingsClipboardLinkCapture"];
+        AnnounceProgressLabel.Text = L["SettingsAnnounceProgress"];
+        ClearClipboardHistoryButton.Content = L["ClearClipboardHistory"];
         SectionFilesTitle.Text = L["SectionFiles"];
         FolderLabel.Text = L["SettingsFolder"];
         BrowseButton.Content = L["Browse"];
         AutoStartCheck.Content = L["SettingsAutoStart"];
         KeepHistoryCheck.Content = L["SettingsKeepHistory"];
+        SkipQueueRestoreCheck.Content = L["SettingsRestoreQueue"];
         SectionUpdatesTitle.Text = L["SectionUpdates"];
         CheckUpdatesCheck.Content = L["SettingsCheckUpdates"];
         CheckUpdatesButton.Content = L["CheckNow"];
@@ -282,6 +306,8 @@ public partial class SettingsWindow : Window
         EngineCurrentVersionLabel.Text = L["EngineCurrentVersion"];
         EngineLocalUpdateText.Text = L["EngineLocalUpdated"];
         EngineLastUpdateLabel.Text = L["EngineLastUpdate"];
+        CookiesBrowserLabel.Text = L["SettingsCookiesBrowser"];
+        CookiesBrowserNote.Text = L["SettingsCookiesNote"];
         EngineUpdateButton.Content = L["EngineUpdate"];
         EngineRestoreButton.Content = L["EngineRestore"];
         EngineCancelButton.Content = L["Cancel"];
@@ -304,12 +330,12 @@ public partial class SettingsWindow : Window
 
         var ffmpeg = Tools.FindFfmpeg();
         FFmpegState.Text = ffmpeg != null ? L["Available"] : L["Missing"];
-        FFmpegState.Foreground = ffmpeg != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        FFmpegState.SetResourceReference(TextBlock.ForegroundProperty, ffmpeg != null ? "SuccessBrush" : "WarningBrush");
         FFmpegPath.Text = ffmpeg ?? "—";
 
         var ytDlp = Tools.FindYtDlp();
         YtDlpState.Text = ytDlp != null ? L["Available"] : L["Missing"];
-        YtDlpState.Foreground = ytDlp != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        YtDlpState.SetResourceReference(TextBlock.ForegroundProperty, ytDlp != null ? "SuccessBrush" : "WarningBrush");
         YtDlpPath.Text = ytDlp ?? "—";
 
         ComponentsNote.Text = L["FfmpegMissingNote"];
@@ -324,6 +350,10 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(KeepHistoryCheck, L["SettingsKeepHistory"]);
         AutomationProperties.SetName(CheckUpdatesCheck, L["SettingsCheckUpdates"]);
         AutomationProperties.SetName(ClipboardLinkCaptureCheck, L["SettingsClipboardLinkCapture"]);
+        AutomationProperties.SetName(AnnounceProgressCombo, L["SettingsAnnounceProgress"]);
+        AutomationProperties.SetName(ClearClipboardHistoryButton, L["ClearClipboardHistory"]);
+        AutomationProperties.SetName(SkipQueueRestoreCheck, L["SettingsRestoreQueue"]);
+        AutomationProperties.SetName(CookiesBrowserCombo, L["SettingsCookiesBrowser"]);
         ShowWelcomeButton.Content = L["SettingsShowWelcome"];
         AutomationProperties.SetName(ShowWelcomeButton, L["SettingsShowWelcome"]);
         AutomationProperties.SetName(CheckUpdatesButton, L["CheckNow"]);
@@ -335,6 +365,32 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(EngineUpdateButton, L["EngineUpdate"]);
         AutomationProperties.SetName(EngineRestoreButton, L["EngineRestore"]);
         AutomationProperties.SetName(EngineCancelButton, L["Cancel"]);
+
+        AnnounceProgressCombo.Items.Clear();
+        AnnounceProgressCombo.Items.Add(new ComboBoxItem { Content = L["AnnounceEvery10"], Tag = "every10" });
+        AnnounceProgressCombo.Items.Add(new ComboBoxItem { Content = L["AnnounceEvery25"], Tag = "every25" });
+        AnnounceProgressCombo.Items.Add(new ComboBoxItem { Content = L["AnnounceCompleteOnly"], Tag = "completeOnly" });
+        SelectTaggedItem(AnnounceProgressCombo, AnnounceProgress);
+
+        CookiesBrowserCombo.Items.Clear();
+        CookiesBrowserCombo.Items.Add(new ComboBoxItem { Content = L["None"], Tag = "none" });
+        CookiesBrowserCombo.Items.Add(new ComboBoxItem { Content = "Microsoft Edge", Tag = "edge" });
+        CookiesBrowserCombo.Items.Add(new ComboBoxItem { Content = "Google Chrome", Tag = "chrome" });
+        CookiesBrowserCombo.Items.Add(new ComboBoxItem { Content = "Mozilla Firefox", Tag = "firefox" });
+        SelectTaggedItem(CookiesBrowserCombo, CookiesBrowser);
+    }
+
+    private static void SelectTaggedItem(ComboBox combo, string tag)
+    {
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            ?? combo.Items.OfType<ComboBoxItem>().FirstOrDefault();
+    }
+
+    private void ClearClipboardHistory_Click(object sender, RoutedEventArgs e)
+    {
+        _clearClipboardHistory();
+        UpdateStatusText.Announce(L["ClipboardHistoryCleared"]);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -359,7 +415,8 @@ public partial class SettingsWindow : Window
             _lastUpdate = info;
             if (info.HasError)
             {
-                var detail = info.Error == "no-release" ? L["UpdateNoRelease"] : (info.Error ?? "");
+                var detail = info.Error == "no-release" ? L["UpdateNoRelease"] :
+                    info.Error == "rate-limit" ? L["UpdateRateLimited"] : (info.Error ?? "");
                 UpdateStatusText.Announce(L.Format("UpdateCheckFailed", detail));
                 DownloadUpdateButton.Visibility = Visibility.Collapsed;
             }
@@ -449,19 +506,11 @@ public partial class SettingsWindow : Window
             UpdateHashText.Text = L.Format("UpdateSha256", actualHash) + "\n" + L["UpdateUnsignedWarning"];
             UpdateHashText.Visibility = Visibility.Visible;
             AutomationProperties.SetName(UpdateHashText, L["UpdateHashLabel"] + " " + actualHash + " " + L["UpdateUnsignedWarning"]);
-            UpdateStatusText.Announce(L.Format("UpdateDownloaded", destination));
-            var answer = MessageBox.Show(this, L.Format("UpdateDownloadedPrompt", destination), L["CheckUpdatesTitle"], MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (answer == MessageBoxResult.Yes)
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
-                }
-                catch
-                {
-                    OpenUrl(info.ReleaseUrl);
-                }
-            }
+            UpdateStatusText.Announce(L["UpdateReadyToInstall"]);
+            if (Owner is MainWindow mainWindow)
+                await mainWindow.InstallVerifiedUpdateAsync(info, destination, this);
+            else
+                OpenUrl(info.ReleaseUrl);
         }
         catch (OperationCanceledException)
         {
@@ -556,6 +605,9 @@ public partial class SettingsWindow : Window
         ClipboardLinkCapture = ClipboardLinkCaptureCheck.IsChecked == true;
         DarkTheme = ThemeCheck.IsChecked == true;
         FormatKey = (FormatCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "best";
+        AnnounceProgress = (AnnounceProgressCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "every10";
+        CookiesBrowser = (CookiesBrowserCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "none";
+        SkipQueueRestore = SkipQueueRestoreCheck.IsChecked == true;
         DialogResult = true;
     }
 

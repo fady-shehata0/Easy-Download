@@ -24,6 +24,28 @@ if (-not ($appVersion -match '^\d+\.\d+\.\d+(?:\.\d+)?$')) {
     throw "The project Version '$appVersion' is not a valid numeric version."
 }
 
+function Sign-Binary {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $certificateBase64 = $env:EASYDOWNLOAD_CERT_PFX_BASE64
+    $certificatePassword = $env:EASYDOWNLOAD_CERT_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($certificateBase64)) {
+        if ($env:EASYDOWNLOAD_REQUIRE_SIGNING -eq "1") { throw "A signing certificate is required for this release." }
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($certificatePassword)) { throw "EASYDOWNLOAD_CERT_PASSWORD is required." }
+    $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
+    if ([string]::IsNullOrWhiteSpace($signtool)) { throw "signtool.exe was not found." }
+    $certificatePath = Join-Path ([IO.Path]::GetTempPath()) ("EasyDownload-" + [guid]::NewGuid().ToString("N") + ".pfx")
+    try {
+        [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($certificateBase64))
+        & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certificatePath /p $certificatePassword $Path
+        if ($LASTEXITCODE -ne 0) { throw "Signing failed for $Path." }
+    } finally {
+        Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # Stop a running instance so files in dist-csharp are not locked.
 Get-Process -Name "EasyDownload", "SimpleDownloader" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 400
@@ -51,6 +73,7 @@ $executable = Join-Path $outputDirectory "EasyDownload.exe"
 if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
     throw "The executable was not created: $executable"
 }
+Sign-Binary -Path $executable
 
 # Remove leftover files from previous builds.
 foreach ($old in @("SimpleDownloader.exe", "SimpleDownloader.pdb", "EasyDownload.pdb", "EasyDownload.dll", "EasyDownload.deps.json", "EasyDownload.runtimeconfig.json")) {
@@ -147,6 +170,8 @@ if (-not $SkipInstaller) {
         if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE."
         }
+        $installer = Get-ChildItem -LiteralPath $installerDirectory -Filter "EasyDownload-Setup-$appVersion.exe" -File | Select-Object -First 1
+        if ($null -ne $installer) { Sign-Binary -Path $installer.FullName }
         Get-ChildItem -LiteralPath $installerDirectory | Select-Object Name, Length
     } else {
         Write-Warning "Inno Setup 6 was not found. Install it (winget install JRSoftware.InnoSetup) then run this script again to build the installer."

@@ -12,7 +12,6 @@ public static class AppInfo
     public const string ReleasesUrl = GitHubUrl + "/releases";
     public const string IssuesUrl = GitHubUrl + "/issues";
     public const string LatestReleaseApi = "https://api.github.com/repos/" + GitHubOwner + "/" + GitHubRepo + "/releases/latest";
-    public const string ReleasesApi = "https://api.github.com/repos/" + GitHubOwner + "/" + GitHubRepo + "/releases";
 
     public const string DeveloperNameAr = "فادي شحاته";
     public const string DeveloperNameEn = "Fady Shehata";

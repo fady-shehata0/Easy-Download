@@ -1,5 +1,26 @@
 # سجل التغييرات | Changelog
 
+## 2.2.0 — 2026-12-30
+
+### Accessibility and reliability
+- Progress announcements are polite and configurable; completion, failure, pause, resume and cancellation remain assertive.
+- Playlist multi-selection now survives arrow navigation and exposes non-interactive selection state.
+- Download rows use stable names and throttled status, with keyboard file/folder actions and list removal.
+- Download queues persist between sessions, and clipboard URL history stores only capped hashes.
+- Windows high-contrast mode is honored at startup and when changed while the app is running.
+
+### Downloads and updates
+- Added browser-cookie selection, modern yt-dlp error translations, richer playlist duration estimates, network retries and 15-second probes.
+- Direct-download filenames decode RFC 5987 names and use safe fallbacks.
+- App and engine updates use clearer rate-limit, hash, backup-integrity, file-lock and elevation messages.
+- Installer launch now requires a second post-verification confirmation and a clean application shutdown.
+
+### Build, tests and diagnostics
+- Added tag/version validation, least-privilege CI permissions, NuGet caching, formatting, localization and nullable quality gates.
+- Expanded the test suite to 90 cases covering announcements, queueing, persistence, naming, resume policy, browser cookies and clipboard privacy.
+- Added exception-log retention, system diagnostics copying, and an in-app log-folder action.
+- Added an accessibility release matrix. A manual NVDA/Narrator session is still required before the next tagged release.
+
 ## 2.1.1 — 2026-12-29
 
 ### Build & Release Hardening

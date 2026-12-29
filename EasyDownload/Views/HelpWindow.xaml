@@ -34,7 +34,7 @@
                 <TextBox x:Name="HowToText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                          VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Padding="16"
                          FontSize="14" Background="{DynamicResource CardBrush}"
-                         AutomationProperties.Name="How to use"/>
+                         />
             </TabItem>
 
             <!-- About -->
@@ -140,7 +140,7 @@
                 <TextBox x:Name="LicenseText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                          VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Padding="16"
                          FontSize="14" Background="{DynamicResource CardBrush}"
-                         AutomationProperties.Name="License agreement"/>
+                         />
             </TabItem>
         </TabControl>
     </DockPanel>

@@ -5,15 +5,16 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using EasyDownload.Models;
-using System.Text.Json;
 
 namespace EasyDownload.Services;
 
 public sealed class DownloadService
 {
     private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient ProbeHttp = CreateProbeClient();
     private readonly AppLocalization L = AppLocalization.Instance;
 
     public event Action<DownloadJob, string>? Notification;
@@ -39,6 +40,13 @@ public sealed class DownloadService
         h.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         h.DefaultRequestHeaders.AcceptLanguage.ParseAdd("ar,en;q=0.9");
         return h;
+    }
+
+    private static HttpClient CreateProbeClient()
+    {
+        var client = CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(15);
+        return client;
     }
 
     public async Task RunAsync(DownloadJob job)
@@ -130,7 +138,11 @@ public sealed class DownloadService
             var output = await outputTask;
             await errorTask;
             if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output)) return null;
-            return ParsePlaylistMetadata(output);
+            var metadata = ParsePlaylistMetadata(output);
+            if (metadata == null) return null;
+            if (metadata.KnownDurationCount < Math.Ceiling(metadata.VideoCount / 2.0))
+                await FillMissingDurationsAsync(ytDlp, url, metadata, ct).ConfigureAwait(false);
+            return metadata;
         }
         catch (OperationCanceledException) { throw; }
         catch { return null; }
@@ -184,6 +196,49 @@ public sealed class DownloadService
         catch { return null; }
     }
 
+    private static async Task FillMissingDurationsAsync(string ytDlp, string url, PlaylistMetadata metadata, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ytDlp,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        foreach (var arg in new[] { "--ignore-config", "--no-warnings", "--skip-download", "--print", "%(id)s|%(duration)s",
+                     "--playlist-items", "1-50", "--", url })
+            startInfo.ArgumentList.Add(arg);
+        try
+        {
+            using var process = Process.Start(startInfo);
+            if (process == null) return;
+            var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var output = await outputTask.ConfigureAwait(false);
+            await errorTask.ConfigureAwait(false);
+            if (process.ExitCode != 0) return;
+            var durations = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.Split('|', 2))
+                .Where(parts => parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                .ToDictionary(parts => parts[0], parts => double.Parse(parts[1], CultureInfo.InvariantCulture), StringComparer.Ordinal);
+            foreach (var entry in metadata.Entries.Where(entry => !entry.DurationSeconds.HasValue && durations.ContainsKey(entry.Id)))
+                entry.DurationSeconds = durations[entry.Id];
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+    }
+
     public void Pause(DownloadJob job)
     {
         if (job.State != JobState.Downloading && job.State != JobState.Resolving) return;
@@ -214,6 +269,35 @@ public sealed class DownloadService
         JobChanged?.Invoke(job);
     }
 
+    private async Task<HttpResponseMessage> SendDownloadRequestWithRetryAsync(DownloadJob job, string url, long existing, CancellationToken ct)
+    {
+        Exception? lastError = null;
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
+            try
+            {
+                var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if ((int)response.StatusCode >= 500 && attempt < 3)
+                {
+                    response.Dispose();
+                    Notify(job, L.Format("RetryingDownload", attempt, 3));
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct).ConfigureAwait(false);
+                    continue;
+                }
+                return response;
+            }
+            catch (Exception ex) when (RetryPolicy.ShouldRetry(ex, attempt))
+            {
+                lastError = ex;
+                Notify(job, L.Format("RetryingDownload", attempt, 3));
+                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct).ConfigureAwait(false);
+            }
+        }
+        throw lastError ?? new HttpRequestException("Download request failed.");
+    }
+
     private void Notify(DownloadJob job, string message) => Notification?.Invoke(job, message);
 
     private async Task<bool> ShouldUseYtDlpAsync(Uri uri, CancellationToken ct)
@@ -228,7 +312,7 @@ public sealed class DownloadService
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Head, uri);
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await ProbeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             var mediaType = resp.Content.Headers.ContentType?.MediaType ?? "";
             if (mediaType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
                 return Tools.FindYtDlp() != null;
@@ -266,7 +350,7 @@ public sealed class DownloadService
         else
         {
             var name = await GetRemoteFileNameAsync(uri, ct);
-            finalPath = UniquePath(Path.Combine(folder, name));
+            finalPath = FileNaming.UniquePath(Path.Combine(folder, name));
         }
 
         job.Name = Path.GetFileName(finalPath);
@@ -287,29 +371,30 @@ public sealed class DownloadService
     private async Task<string> GetRemoteFileNameAsync(Uri uri, CancellationToken ct)
     {
         var fallback = Uri.UnescapeDataString(Path.GetFileName(uri.LocalPath));
-        fallback = SanitizeFileName(fallback);
+        fallback = FileNaming.Sanitize(fallback);
         if (string.IsNullOrWhiteSpace(fallback)) fallback = "download";
 
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Head, uri);
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await ProbeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if (resp.IsSuccessStatusCode)
             {
                 var cd = resp.Content.Headers.ContentDisposition;
                 var cdName = cd?.FileNameStar ?? cd?.FileName;
                 if (!string.IsNullOrWhiteSpace(cdName))
                 {
-                    var safe = SanitizeFileName(cdName.Trim('"', '\'', ' '));
+                    var decodedName = cd?.FileNameStar != null ? FileNaming.DecodeContentDispositionName(cdName) : cdName;
+                    var safe = FileNaming.Sanitize(decodedName.Trim('"', '\'', ' '));
                     if (!string.IsNullOrWhiteSpace(safe) && Path.HasExtension(safe)) return safe;
                 }
 
                 var fromUri = Uri.UnescapeDataString(Path.GetFileName(uri.LocalPath));
-                var safeUri = SanitizeFileName(fromUri);
+                var safeUri = FileNaming.Sanitize(fromUri);
                 if (!string.IsNullOrWhiteSpace(safeUri) && Path.HasExtension(safeUri)) return safeUri;
 
                 var ext = ExtensionFromMime(resp.Content.Headers.ContentType?.MediaType);
-                if (ext != null) return SanitizeFileName(safeUri) + ext;
+                if (ext != null) return (string.IsNullOrWhiteSpace(safeUri) ? fallback : safeUri) + ext;
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -323,34 +408,17 @@ public sealed class DownloadService
         return fallback;
     }
 
-    private static string? ExtensionFromMime(string? mime)
-    {
-        if (string.IsNullOrWhiteSpace(mime)) return null;
-        var m = mime.ToLowerInvariant();
-        if (m.Contains("video/mp4")) return ".mp4";
-        if (m.Contains("audio/mp4")) return ".m4a";
-        if (m.Contains("audio/mpeg")) return ".mp3";
-        if (m.Contains("audio/webm") || m.Contains("video/webm")) return ".webm";
-        if (m.Contains("video/")) return ".mp4";
-        if (m.Contains("audio/")) return ".mp3";
-        if (m.Contains("image/jpeg")) return ".jpg";
-        if (m.Contains("image/png")) return ".png";
-        if (m.Contains("application/pdf")) return ".pdf";
-        if (m.Contains("application/zip")) return ".zip";
-        return null;
-    }
+    private static string? ExtensionFromMime(string? mime) => FileNaming.ExtensionFromMime(mime);
 
     private async Task DownloadToFileAsync(DownloadJob job, string url, string filePath, CancellationToken ct)
     {
         long existing = 0;
         if (File.Exists(filePath)) existing = new FileInfo(filePath).Length;
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
+        using var response = await SendDownloadRequestWithRetryAsync(job, url, existing, ct);
 
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-
-        if (existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+        var resume = RetryPolicy.Decide(existing, response.StatusCode, response.Content.Headers.ContentLength);
+        if (resume.Action == ResumeAction.Completed)
         {
             job.BytesReceived = existing;
             job.TotalBytes = existing;
@@ -360,7 +428,7 @@ public sealed class DownloadService
         }
 
         response.EnsureSuccessStatusCode();
-        bool isPartial = response.StatusCode == HttpStatusCode.PartialContent;
+        bool isPartial = resume.Action == ResumeAction.Append;
         if (!isPartial) existing = 0;
 
         long total = response.Content.Headers.ContentLength.HasValue
@@ -444,11 +512,12 @@ public sealed class DownloadService
     // ---------------------------------------------------------------------
 
     public static IReadOnlyList<string> BuildYtDlpArguments(string format, string? ffmpegPath, string url, string folder, string missingFfmpegMessage,
-        string? playlistItems = null, bool playlistMode = false)
+        string? playlistItems = null, bool playlistMode = false, string? cookiesBrowser = null)
     {
         var args = new List<string>
         {
             "--ignore-config", "--newline", "--no-colors", "--progress", "--continue",
+            "--socket-timeout", "20", "--retries", "10", "--fragment-retries", "10", "--concurrent-fragments", "4",
             "--windows-filenames", "--no-mtime", "--encoding", "utf-8", "--progress-template",
             "download:@@PROG@@%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
             "--paths", folder, "--output", "%(title).150B [%(id)s].%(ext)s"
@@ -483,6 +552,8 @@ public sealed class DownloadService
                     : "b[ext=mp4]/b" });
             }
         }
+        if (!string.IsNullOrWhiteSpace(cookiesBrowser) && !cookiesBrowser.Equals("none", StringComparison.OrdinalIgnoreCase))
+            args.AddRange(new[] { "--cookies-from-browser", cookiesBrowser });
         if (playlistMode)
         {
             args.Add("--yes-playlist");
@@ -514,7 +585,7 @@ public sealed class DownloadService
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
 
         var format = string.IsNullOrWhiteSpace(job.FormatKey) ? "best" : job.FormatKey;
-        foreach (var arg in BuildYtDlpArguments(format, ffmpeg, job.Url, folder, L["FormatRequiredFfmpeg"], job.PlaylistItems, job.PlaylistMode))
+        foreach (var arg in BuildYtDlpArguments(format, ffmpeg, job.Url, folder, L["FormatRequiredFfmpeg"], job.PlaylistItems, job.PlaylistMode, job.CookiesBrowser))
             startInfo.ArgumentList.Add(arg);
 
         var destinations = new List<string>();
@@ -737,31 +808,6 @@ public sealed class DownloadService
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
-
-    private static string SanitizeFileName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return "";
-        name = name.Trim().Trim('"', '\'');
-        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-        name = Regex.Replace(name, @"\s+", " ").Trim();
-        name = name.TrimEnd('.', ' ');
-        if (name.Length > 150) name = name[..150].TrimEnd();
-        return name;
-    }
-
-    private static string UniquePath(string path)
-    {
-        if (!File.Exists(path)) return path;
-        var dir = Path.GetDirectoryName(path) ?? ".";
-        var baseName = Path.GetFileNameWithoutExtension(path);
-        var ext = Path.GetExtension(path);
-        for (int i = 1; i < 10000; i++)
-        {
-            var candidate = Path.Combine(dir, $"{baseName} ({i}){ext}");
-            if (!File.Exists(candidate)) return candidate;
-        }
-        return Path.Combine(dir, $"{baseName}_{Guid.NewGuid():N}{ext}");
-    }
 
     private static string FormatBytes(long bytes)
     {

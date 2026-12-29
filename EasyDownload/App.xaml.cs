@@ -11,6 +11,7 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        TrimOldLogs();
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -41,23 +42,33 @@ public partial class App : Application
             LogException(new AggregateException(remaining), "TaskScheduler.UnobservedTaskException");
     }
 
-    private static void HandleException(Exception exception, string source)
-    {
-        LogException(exception, source);
-        ShowExceptionWindow(exception, source);
-    }
+    public static string LogDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EasyDownload", "logs");
 
     private static void LogException(Exception exception, string source)
     {
         try
         {
-            var logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EasyDownload", "logs");
-            Directory.CreateDirectory(logDirectory);
-            var logPath = Path.Combine(logDirectory, $"easy-download-{DateTime.Now:yyyy-MM-dd}.log");
+            Directory.CreateDirectory(LogDirectory);
+            var logPath = Path.Combine(LogDirectory, $"easy-download-{DateTime.Now:yyyy-MM-dd}.log");
             var details = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {source}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}";
             File.AppendAllText(logPath, details);
         }
         catch
+        {
+        }
+    }
+
+    private static void TrimOldLogs()
+    {
+        try
+        {
+            if (!Directory.Exists(LogDirectory)) return;
+            var cutoff = DateTime.UtcNow.AddDays(-14);
+            foreach (var file in Directory.EnumerateFiles(LogDirectory, "*.log"))
+                if (File.GetCreationTimeUtc(file) < cutoff) File.Delete(file);
+        }
+        catch (IOException)
         {
         }
     }

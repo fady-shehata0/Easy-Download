@@ -19,6 +19,8 @@
 - [ ] Tested in Arabic (RTL) and English (LTR) and in light/dark themes where UI changed.
 - [ ] Updated `CHANGELOG.md` if the change is user-visible.
 - [ ] No build artifacts, binaries or personal settings are committed.
+- [ ] Screen-reader session: NVDA [version], result [pass/fail/partial], recorded in `docs/accessibility-test-matrix.md`.
+- [ ] Documentation and accessibility matrix were reviewed for this change.
 
 ## Screenshots / recordings (if applicable)
 

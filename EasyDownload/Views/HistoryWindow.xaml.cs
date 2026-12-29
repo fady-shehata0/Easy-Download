@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -12,12 +14,14 @@ public partial class HistoryWindow : Window
     private readonly AppLocalization L = AppLocalization.Instance;
     private readonly List<HistoryEntry> _items;
     private readonly Action _clearAll;
+    private readonly Action<HistoryEntry> _redownload;
 
-    public HistoryWindow(List<HistoryEntry> items, Action clearAll)
+    public HistoryWindow(List<HistoryEntry> items, Action clearAll, Action<HistoryEntry> redownload)
     {
         InitializeComponent();
         _items = items;
         _clearAll = clearAll;
+        _redownload = redownload;
         FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         ApplyLanguage();
         RefreshItems();
@@ -67,6 +71,10 @@ public partial class HistoryWindow : Window
         AutomationProperties.SetHelpText(HistoryList, L["HistoryArrowHint"]);
         AutomationProperties.SetName(ClearButton, L["ClearHistory"]);
         AutomationProperties.SetName(CloseButton, L["Close"]);
+        OpenFolderButton.Content = L["OpenFolder"];
+        RedownloadButton.Content = L["Redownload"];
+        AutomationProperties.SetName(OpenFolderButton, L["OpenFolder"]);
+        AutomationProperties.SetName(RedownloadButton, L["Redownload"]);
         AutomationProperties.SetName(HistoryStatus, L["HistoryTitle"]);
     }
 
@@ -96,6 +104,38 @@ public partial class HistoryWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e) => OpenSelectedFolder();
+
+    private void OpenSelectedFolder()
+    {
+        if (HistoryList.SelectedItem is not HistoryEntry entry) return;
+        try
+        {
+            if (!Directory.Exists(entry.Folder)) throw new DirectoryNotFoundException(entry.Folder);
+            Process.Start(new ProcessStartInfo(entry.Folder) { UseShellExecute = true });
+        }
+        catch
+        {
+            HistoryStatus.Announce(L["OpenFolderError"]);
+        }
+    }
+
+    private void Redownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (HistoryList.SelectedItem is not HistoryEntry entry) return;
+        _redownload(entry);
+        HistoryStatus.Announce(L["Added"]);
+    }
+
+    private void HistoryList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OpenSelectedFolder();
+        }
+    }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {

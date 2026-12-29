@@ -41,9 +41,14 @@ powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1
   - New status/state transitions must be announced through `StatusText.Announce(...)` or another live region.
   - New lists must expose a full `AutomationProperties.Name` per row and support Up/Down arrow navigation.
   - In RTL/Arabic mode, verify layout, focus order and announcements.
-- Never hard-code the app version outside `Services/AppInfo.cs` and `EasyDownload.csproj`; the installer reads its version from `installer.iss` and must be bumped together.
+- The `<Version>` in `EasyDownload/EasyDownload.csproj` is the only source of truth. `build-csharp.ps1` passes it to `installer.iss`; do not duplicate or hard-code it there.
 - Preserve UTF-8 BOM on `installer.iss` and `LICENSE.txt` (required for Arabic text in Inno Setup).
 - Keep UI-thread work off the download pipeline hot path; coalesce frequent progress updates.
+- Run `dotnet build -c Release`, the tests, `dotnet format --verify-no-changes`, and `scripts/check-localization.ps1`.
+
+## Accessibility release gate
+
+Do not tag a new release before completing `docs/accessibility-test-matrix.md`. Record the exact screen-reader output, reader and Windows versions, and the session date. Link every failed result to an open accessibility issue, and mention the session in `CHANGELOG.md` and the release notes.
 
 ## Pull requests
 
@@ -57,5 +62,6 @@ powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1
    - Settings save, update check behavior (with and without network).
    - Both Arabic and English UI and both light/dark themes.
 4. Update `CHANGELOG.md` and screenshots/docs if the UI changes.
+5. Complete or explicitly defer each accessibility, localization, and documentation item in the pull request checklist.
 
 By contributing, you agree that your contributions are licensed under the project's license in [LICENSE.txt](LICENSE.txt).
