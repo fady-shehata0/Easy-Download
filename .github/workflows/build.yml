@@ -11,9 +11,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,12 +43,21 @@ jobs:
       - name: Prepare release assets
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $version = ([xml](Get-Content EasyDownload\EasyDownload.csproj)).Project.PropertyGroup.Version | Select-Object -First 1
           if ([string]::IsNullOrWhiteSpace($version)) { throw "Version not found in csproj." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt -DestinationPath "release-assets\EasyDownload-Portable-$version.zip" -Force
-          Copy-Item "installer-output\EasyDownload-Setup-$version.exe" release-assets\
-          $version | Out-File -Encoding utf8 release-assets\version.txt
+          $portable = "release-assets\EasyDownload-Portable-$version.zip"
+          $setup = "release-assets\EasyDownload-Setup-$version.exe"
+          Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt -DestinationPath $portable -Force
+          Copy-Item "installer-output\EasyDownload-Setup-$version.exe" $setup -Force
+          Copy-Item "LICENSE.txt" "release-assets\LICENSE.txt" -Force
+          $checksumLines = foreach ($file in @($setup, $portable, "release-assets\LICENSE.txt")) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          $checksumLines | Out-File -Encoding ascii "release-assets\SHA256SUMS.txt"
+          $version | Out-File -Encoding utf8 "release-assets\version.txt"
           Get-ChildItem release-assets | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Upload artifact
@@ -51,6 +65,7 @@ jobs:
         with:
           name: EasyDownload-Windows
           path: release-assets/*
+          if-no-files-found: error
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -58,19 +73,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $version = (Get-Content release-assets\version.txt -Raw).Trim()
-          $notesFile = "release-notes.md"
-          @"
-          ## إيزي داونلود - التنزيل السهل $version
+          $notesFile = "docs\release-notes-$tag.md"
+          if (-not (Test-Path -LiteralPath $notesFile)) {
+            $notesFile = "release-notes.md"
+            $template = @'
+          ## إيزي داونلود - التنزيل السهل {0}
 
-          - المثبّت: ``EasyDownload-Setup-$version.exe`` (يدعم العربية والإنجليزية، ويتضمن yt-dlp و FFmpeg).
-          - النسخة المحمولة: ``EasyDownload-Portable-$version.zip``.
-          - الترخيص: ``LICENSE.txt``.
-          "@ | Out-File -Encoding utf8 $notesFile
+          - المثبّت: EasyDownload-Setup-{0}.exe (يدعم العربية والإنجليزية، ويتضمن yt-dlp و FFmpeg).
+          - النسخة المحمولة: EasyDownload-Portable-{0}.zip.
+          - بصمات التحقق: SHA256SUMS.txt.
+          - الترخيص: LICENSE.txt.
+
+          ## Easy Download {0}
+
+          - Installer: EasyDownload-Setup-{0}.exe (bilingual, bundles yt-dlp and FFmpeg).
+          - Portable build: EasyDownload-Portable-{0}.zip.
+          - Checksums: SHA256SUMS.txt.
+          - License: LICENSE.txt.
+          '@
+            $template -f $version | Out-File -Encoding utf8 $notesFile
+          }
+          $title = "إيزي داونلود - التنزيل السهل $tag"
           gh release view $tag --repo "${{ github.repository }}" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag release-assets/* --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets." }
+            gh release edit $tag --repo "${{ github.repository }}" --title $title --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "Failed to update release notes." }
           } else {
-            gh release create $tag release-assets/* --repo "${{ github.repository }}" --title "إيزي داونلود - التنزيل السهل $tag" --notes-file $notesFile
+            gh release create $tag release-assets/* --repo "${{ github.repository }}" --title $title --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create release." }
           }

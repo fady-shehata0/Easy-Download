@@ -7,14 +7,15 @@
 
 **A professional, accessible Windows media downloader built with C# 12, WPF and .NET 8.**
 
+[![Build](https://github.com/fady-shehata0/Easy-Download/actions/workflows/build.yml/badge.svg)](https://github.com/fady-shehata0/Easy-Download/actions/workflows/build.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?logo=windows&logoColor=white)](https://github.com/fady-shehata0/Easy-Download/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![UI](https://img.shields.io/badge/UI-WPF-2F81F7)](https://learn.microsoft.com/dotnet/desktop/wpf/)
-[![Accessibility](https://img.shields.io/badge/accessibility-NVDA%20%2F%20Narrator-22C55E)](#accessibility--إمكانية-الوصول)
+[![Accessibility](https://img.shields.io/badge/accessibility-NVDA%20%2F%20Narrator-22C55E)](#العربية)
 [![License](https://img.shields.io/badge/license-see%20LICENSE.txt-lightgrey)](LICENSE.txt)
 [![GitHub release](https://img.shields.io/github/v/release/fady-shehata0/Easy-Download?color=2F81F7)](https://github.com/fady-shehata0/Easy-Download/releases)
 
-[English](#english) · [العربية](#العربية) · [التنزيل](#-التنزيل--download) · [البناء من المصدر](#-البناء-من-المصدر--build-from-source) · [المطور](#-المطور--author)
+[English](#english) · [العربية](#العربية) · [Build from source](#build-from-source) · [Author](#-المطور--author)
 
 </div>
 
@@ -74,6 +75,7 @@
 2. شغّل المثبّت واختر اللغة (العربية/الإنجليزية) ووافق على اتفاقية الترخيص.
 3. ينشئ المثبّت اختصاراً على سطح المكتب وفي قائمة ابدأ، ويثبّت `EasyDownload.exe` مع `yt-dlp.exe` و`ffmpeg.exe`.
 4. يمكن أيضاً استخدام النسخة المحمولة `EasyDownload-Portable-2.1.0.zip` بدون تثبيت.
+5. للتحقق من سلامة الملفات استخدم `SHA256SUMS.txt` المرفق مع الإصدار.
 
 ### اختصارات لوحة المفاتيح
 | الاختصار | الوظيفة |
@@ -163,12 +165,13 @@ build-csharp.ps1                  Publish + helper tools + Inno Setup build
 installer.iss                     Inno Setup script
 .github/workflows/build.yml      CI build + automatic GitHub Release on tags
 scripts/publish-github.ps1        Helper to create repo, push and publish release
-docs/                             Architecture and screenshots
+docs/                             Architecture, release notes and screenshots
 ```
 
 ### Releases & CI
 - Every push to `main` builds the app and installer in GitHub Actions and uploads artifacts.
-- Pushing a tag like `v2.1.0` automatically creates a GitHub Release with the installer and portable package attached.
+- Pushing a tag like `v2.1.0` automatically builds and publishes a GitHub Release with the installer, portable ZIP, `LICENSE.txt` and `SHA256SUMS.txt`.
+- Release notes are taken from `docs/release-notes-<tag>.md` when present (see [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md)); otherwise bilingual notes are generated automatically.
 
 ```powershell
 git tag v2.1.0

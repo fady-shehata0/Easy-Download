@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question / تواصل مع المطور
+    url: https://t.me/fady_shehata
+    about: Contact the developer on Telegram for general questions or support.
+  - name: Security report / إبلاغ أمني
+    url: https://github.com/fady-shehata0/Easy-Download/blob/main/SECURITY.md
+    about: Please report security vulnerabilities privately as described in SECURITY.md.
