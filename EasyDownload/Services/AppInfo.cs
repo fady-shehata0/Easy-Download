@@ -1,9 +1,11 @@
+using System.Reflection;
+
 namespace EasyDownload.Services;
 
 /// <summary>Single source of truth for app identity, version and official links.</summary>
 public static class AppInfo
 {
-    public const string Version = "2.1.0";
+    public static string Version { get; } = GetAssemblyVersion();
     public const string GitHubOwner = "fady-shehata0";
     public const string GitHubRepo = "Easy-Download";
     public const string GitHubUrl = "https://github.com/" + GitHubOwner + "/" + GitHubRepo;
@@ -23,4 +25,22 @@ public static class AppInfo
     public const string FiverrUrl = "https://www.fiverr.com/fadyshehata_eg";
     public const string AcademyUrl = "https://alroadtec.com/fady.php";
     public const string DeveloperGitHubUrl = "https://github.com/" + GitHubOwner;
+
+    private static string GetAssemblyVersion()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            var buildMetadata = informational.IndexOf('+');
+            return buildMetadata > 0 ? informational[..buildMetadata] : informational;
+        }
+
+        var assemblyVersion = assembly.GetName().Version;
+        return assemblyVersion is null
+            ? "0.0.0"
+            : assemblyVersion.Revision > 0
+                ? assemblyVersion.ToString()
+                : assemblyVersion.ToString(3);
+    }
 }

@@ -152,6 +152,10 @@ public sealed class AppLocalization : INotifyPropertyChanged
         "TechnicalDetails" => IsArabic ? "تفاصيل فنية" : "Technical Details",
         "TechnicalDetailsTitle" => IsArabic ? "التفاصيل الفنية الأصلية" : "Original Technical Details",
         "Copy" => IsArabic ? "نسخ" : "Copy",
+        "UnexpectedErrorTitle" => IsArabic ? "حدث خطأ غير متوقع" : "Unexpected Error",
+        "UnexpectedErrorReason" => IsArabic ? "حدث خطأ غير متوقع في البرنامج. تم حفظ تفاصيل الخطأ في سجل البرنامج." : "An unexpected application error occurred. Error details were saved to the application log.",
+        "CopyDetails" => IsArabic ? "نسخ التفاصيل" : "Copy Details",
+        "ErrorDetails" => IsArabic ? "تفاصيل الخطأ" : "Error Details",
 
         // Settings
         "SettingsTitle" => IsArabic ? "الإعدادات" : "Settings",

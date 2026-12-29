@@ -72,7 +72,6 @@ public sealed class UpdateService
             string? checksumUrl = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
-                string? firstExe = null;
                 foreach (var asset in assets.EnumerateArray())
                 {
                     var name = GetString(asset, "name");
@@ -83,19 +82,23 @@ public sealed class UpdateService
                         checksumUrl = url;
                         continue;
                     }
-                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                        name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
-                    {
-                        installerUrl = url;
-                        continue;
-                    }
-                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && firstExe == null)
-                        firstExe = url;
                 }
-                installerUrl ??= firstExe;
+                installerUrl = FindSetupAssetUrl(assets);
             }
 
             var available = CompareVersions(latest, AppInfo.Version) > 0;
+            if (available && string.IsNullOrWhiteSpace(installerUrl))
+            {
+                return new UpdateInfo
+                {
+                    UpdateAvailable = false,
+                    CurrentVersion = AppInfo.Version,
+                    LatestVersion = string.IsNullOrWhiteSpace(latest) ? tag : latest,
+                    ReleaseUrl = releaseUrl,
+                    ReleaseNotes = notes ?? "",
+                    Error = "missing-setup"
+                };
+            }
             return new UpdateInfo
             {
                 UpdateAvailable = available,
@@ -176,6 +179,21 @@ public sealed class UpdateService
             if (parts.Length < 2) continue;
             if (string.Equals(parts[^1].TrimStart('*'), installerFileName, StringComparison.OrdinalIgnoreCase))
                 return parts[0];
+        }
+        return null;
+    }
+
+    public static string? FindSetupAssetUrl(JsonElement assets)
+    {
+        if (assets.ValueKind != JsonValueKind.Array) return null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            var name = GetString(asset, "name");
+            var url = GetString(asset, "browser_download_url");
+            if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase) &&
+                name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(url))
+                return url;
         }
         return null;
     }

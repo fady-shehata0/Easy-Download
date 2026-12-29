@@ -2,7 +2,6 @@
 ; Build with Inno Setup 6+ (ISCC.exe installer.iss)
 
 #define MyAppName "إيزي داونلود - التنزيل السهل"
-#define MyAppVersion "2.1.0"
 #define MyAppPublisher "فادي شحاته (Fady Shehata)"
 #define MyAppURL "https://github.com/fady-shehata0/Easy-Download"
 #define MyAppSupportURL "https://github.com/fady-shehata0/Easy-Download/issues"
@@ -18,7 +17,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppSupportURL}
 AppUpdatesURL={#MyAppUpdatesURL}
-VersionInfoVersion=2.1.0.0
+VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=Easy Download - Simple Downloading installer
 VersionInfoProductName={#MyAppName}

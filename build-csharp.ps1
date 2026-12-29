@@ -11,6 +11,18 @@ $installerDirectory = Join-Path $PSScriptRoot "installer-output"
 $projectPath = Join-Path $PSScriptRoot "EasyDownload\EasyDownload.csproj"
 $ytDlpVersion = "2026.12.12"
 $ytDlpExpectedHash = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
+$ffmpegVersion = "9.1"
+$ffmpegExpectedHash = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+
+$projectXml = [xml](Get-Content -LiteralPath $projectPath -Raw)
+$versionNode = $projectXml.SelectSingleNode("/Project/PropertyGroup/Version")
+if ($null -eq $versionNode -or [string]::IsNullOrWhiteSpace($versionNode.InnerText)) {
+    throw "The project Version property was not found in $projectPath."
+}
+$appVersion = $versionNode.InnerText.Trim()
+if (-not ($appVersion -match '^\d+\.\d+\.\d+(?:\.\d+)?$')) {
+    throw "The project Version '$appVersion' is not a valid numeric version."
+}
 
 # Stop a running instance so files in dist-csharp are not locked.
 Get-Process -Name "EasyDownload", "SimpleDownloader" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -76,12 +88,11 @@ if (-not (Test-Path -LiteralPath $ytDlpPath -PathType Leaf) -or
 
 # --- FFmpeg (placed beside the app for merging video/audio and audio conversion) ---
 $ffmpegPath = Join-Path $outputDirectory "ffmpeg.exe"
-if (-not (Test-Path -LiteralPath $ffmpegPath -PathType Leaf)) {
-    Write-Host "Downloading FFmpeg..."
+Write-Host "Downloading FFmpeg $ffmpegVersion..."
     $ffmpegZip = Join-Path $env:TEMP "ffmpeg-essentials.zip"
     $ffmpegExtract = Join-Path $env:TEMP "ffmpeg-essentials-extract"
     try {
-        $url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+        $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$ffmpegVersion-essentials_build.zip"
         $previousProgressPreference = $ProgressPreference
         $ProgressPreference = "SilentlyContinue"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -89,6 +100,10 @@ if (-not (Test-Path -LiteralPath $ffmpegPath -PathType Leaf)) {
             Invoke-WebRequest -Uri $url -OutFile $ffmpegZip
         } finally {
             $ProgressPreference = $previousProgressPreference
+        }
+        $hash = (Get-FileHash -LiteralPath $ffmpegZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne $ffmpegExpectedHash) {
+            throw "The downloaded FFmpeg archive failed SHA-256 verification."
         }
         if (Test-Path $ffmpegExtract) { Remove-Item $ffmpegExtract -Recurse -Force }
         Expand-Archive -LiteralPath $ffmpegZip -DestinationPath $ffmpegExtract -Force
@@ -100,13 +115,13 @@ if (-not (Test-Path -LiteralPath $ffmpegPath -PathType Leaf)) {
             Write-Warning "ffmpeg.exe not found inside the downloaded archive."
         }
     } catch {
+        if ($_.Exception.Message -like "*SHA-256 verification*") {
+            throw
+        }
         Write-Warning "FFmpeg download failed: $($_.Exception.Message). The app still works with direct links and original audio. Place ffmpeg.exe next to EasyDownload.exe."
     } finally {
         if (Test-Path $ffmpegZip) { Remove-Item $ffmpegZip -Force -ErrorAction SilentlyContinue }
         if (Test-Path $ffmpegExtract) { Remove-Item $ffmpegExtract -Recurse -Force -ErrorAction SilentlyContinue }
-    }
-} else {
-    Write-Host "FFmpeg already present: $ffmpegPath"
 }
 
 # --- Inno Setup installer ---
@@ -123,7 +138,7 @@ if (-not $SkipInstaller) {
         $issFile = Join-Path $PSScriptRoot "installer.iss"
         if (Test-Path -LiteralPath $installerDirectory) { Remove-Item -LiteralPath $installerDirectory -Recurse -Force }
         Write-Host "Building installer with: $iscc"
-        & $iscc $issFile
+        & $iscc "/DMyAppVersion=$appVersion" $issFile
         if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE."
         }

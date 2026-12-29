@@ -1,4 +1,5 @@
 using EasyDownload.Services;
+using System.Text.Json;
 using Xunit;
 
 namespace EasyDownload.Tests;
@@ -37,5 +38,19 @@ public sealed class UpdateServiceTests
             Assert.False(UpdateService.VerifySha256(path, new string('0', 64)));
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void FindSetupAssetUrl_OnlyOtherExe_ReturnsNull()
+    {
+        using var doc = JsonDocument.Parse("""[{"name":"EasyDownload-Portable.zip","browser_download_url":"https://example.test/portable"}]""");
+        Assert.Null(UpdateService.FindSetupAssetUrl(doc.RootElement));
+    }
+
+    [Fact]
+    public void FindSetupAssetUrl_SetupExe_ReturnsUrl()
+    {
+        using var doc = JsonDocument.Parse("""[{"name":"EasyDownload-Setup-2.1.0.exe","browser_download_url":"https://example.test/setup.exe"}]""");
+        Assert.Equal("https://example.test/setup.exe", UpdateService.FindSetupAssetUrl(doc.RootElement));
     }
 }
