@@ -353,6 +353,49 @@ public sealed class DownloadService
     // yt-dlp engine (YouTube, SoundCloud, and other media sites)
     // ---------------------------------------------------------------------
 
+    public static IReadOnlyList<string> BuildYtDlpArguments(string format, string? ffmpegPath, string url, string folder, string missingFfmpegMessage)
+    {
+        var args = new List<string>
+        {
+            "--ignore-config", "--no-playlist", "--newline", "--no-colors", "--progress", "--continue",
+            "--windows-filenames", "--no-mtime", "--encoding", "utf-8", "--progress-template",
+            "download:@@PROG@@%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
+            "--paths", folder, "--output", "%(title).150B [%(id)s].%(ext)s"
+        };
+        format = string.IsNullOrWhiteSpace(format) ? "best" : format;
+        var ffmpegDir = string.IsNullOrWhiteSpace(ffmpegPath) ? null : Path.GetDirectoryName(ffmpegPath)!;
+        if (format is "mp3" or "m4a" or "wav")
+        {
+            if (ffmpegDir == null) throw new InvalidOperationException(missingFfmpegMessage);
+            args.AddRange(new[] { "--ffmpeg-location", ffmpegDir, "--extract-audio", "--audio-format", format });
+            if (format == "mp3") args.AddRange(new[] { "--audio-quality", "0" });
+        }
+        else if (format == "audio")
+        {
+            args.AddRange(new[] { "--format", "ba[ext=m4a]/ba/b" });
+        }
+        else
+        {
+            int? height = format switch { "1080" => 1080, "720" => 720, "480" => 480, "360" => 360, _ => null };
+            if (ffmpegDir != null)
+            {
+                args.AddRange(new[] { "--ffmpeg-location", ffmpegDir, "--format" });
+                args.Add(height is int h
+                    ? $"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b[height<={h}]/b"
+                    : "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b");
+                args.AddRange(new[] { "--merge-output-format", "mp4" });
+            }
+            else
+            {
+                args.AddRange(new[] { "--format", height is int h2
+                    ? $"b[height<={h2}][ext=mp4]/b[height<={h2}]/b"
+                    : "b[ext=mp4]/b" });
+            }
+        }
+        args.AddRange(new[] { "--", url });
+        return args;
+    }
+
     private async Task DownloadWithYtDlpAsync(DownloadJob job, string ytDlpPath, CancellationToken ct)
     {
         var folder = job.OutputFolder;
@@ -372,77 +415,9 @@ public sealed class DownloadService
         };
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
 
-        void Add(string arg) => startInfo.ArgumentList.Add(arg);
-        Add("--ignore-config");
-        Add("--no-playlist");
-        Add("--newline");
-        Add("--no-colors");
-        Add("--progress");
-        Add("--continue");
-        Add("--windows-filenames");
-        Add("--no-mtime");
-        Add("--encoding");
-        Add("utf-8");
-        Add("--progress-template");
-        Add("download:@@PROG@@%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s");
-        Add("--paths");
-        Add(folder);
-        Add("--output");
-        Add("%(title).150B [%(id)s].%(ext)s");
-
-        // Build format arguments according to the user's format selection.
         var format = string.IsNullOrWhiteSpace(job.FormatKey) ? "best" : job.FormatKey;
-        var ffmpegDir = string.IsNullOrWhiteSpace(ffmpeg) ? null : Path.GetDirectoryName(ffmpeg)!;
-
-        if (format is "mp3" or "m4a" or "wav")
-        {
-            if (ffmpegDir == null)
-                throw new InvalidOperationException(L["FormatRequiredFfmpeg"]);
-            Add("--ffmpeg-location");
-            Add(ffmpegDir);
-            Add("--extract-audio");
-            Add("--audio-format");
-            Add(format);
-            if (format == "mp3")
-            {
-                Add("--audio-quality");
-                Add("0");
-            }
-        }
-        else if (format == "audio")
-        {
-            Add("--format");
-            Add("ba[ext=m4a]/ba/b");
-        }
-        else
-        {
-            int? height = format switch { "1080" => 1080, "720" => 720, "480" => 480, "360" => 360, _ => null };
-            if (ffmpegDir != null)
-            {
-                Add("--ffmpeg-location");
-                Add(ffmpegDir);
-                Add("--format");
-                if (height is int h)
-                {
-                    Add($"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b[height<={h}]/b");
-                }
-                else
-                {
-                    Add("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b");
-                }
-                Add("--merge-output-format");
-                Add("mp4");
-            }
-            else
-            {
-                Add("--format");
-                Add(height is int h2
-                    ? $"b[height<={h2}][ext=mp4]/b[height<={h2}]/b"
-                    : "b[ext=mp4]/b");
-            }
-        }
-        Add("--");
-        Add(job.Url);
+        foreach (var arg in BuildYtDlpArguments(format, ffmpeg, job.Url, folder, L["FormatRequiredFfmpeg"]))
+            startInfo.ArgumentList.Add(arg);
 
         var destinations = new List<string>();
         var errors = new List<string>();
@@ -520,6 +495,7 @@ public sealed class DownloadService
         {
             await process.WaitForExitAsync(ct);
         }
+
         catch (OperationCanceledException)
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }

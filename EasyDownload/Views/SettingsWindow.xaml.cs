@@ -109,6 +109,10 @@ public partial class SettingsWindow : Window
         OpenRepoButton.Content = L["OpenRepo"];
         GitHubUrlText.Text = L["GitHubRepoLabel"] + " " + AppInfo.GitHubUrl;
         UpdateStatusText.SetSilently(L["UpdateIdle"]);
+        UpdateHashText.Text = "";
+        UpdateHashText.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(UpdateHashText, L["UpdateHashLabel"]);
+        AutomationProperties.SetHelpText(UpdateHashText, L["UpdateUnsignedWarning"]);
         SectionComponentsTitle.Text = L["SectionComponents"];
         FFmpegLabel.Text = L["ComponentsFFmpeg"];
         YtDlpLabel.Text = L["ComponentsYtDlp"];
@@ -240,6 +244,30 @@ public partial class SettingsWindow : Window
             await _updateService.DownloadFileAsync(info.InstallerDownloadUrl, destination, progress, _updateCts?.Token ?? CancellationToken.None);
             if (_updateCts?.IsCancellationRequested == true || !IsLoaded) return;
 
+            if (string.IsNullOrWhiteSpace(info.ChecksumDownloadUrl))
+                throw new InvalidOperationException(L["UpdateChecksumMissing"]);
+            var checksumPath = Path.Combine(downloads, $"SHA256SUMS-{version}.txt");
+            await _updateService.DownloadFileAsync(info.ChecksumDownloadUrl, checksumPath, null, _updateCts?.Token ?? CancellationToken.None);
+            if (_updateCts?.IsCancellationRequested == true || !IsLoaded) return;
+            var checksumText = await File.ReadAllTextAsync(checksumPath, _updateCts?.Token ?? CancellationToken.None);
+            var expectedHash = UpdateService.ParseExpectedSha256(checksumText, Path.GetFileName(destination));
+            if (string.IsNullOrWhiteSpace(expectedHash))
+                throw new InvalidOperationException(L["UpdateChecksumMissing"]);
+            var actualHash = UpdateService.ComputeSha256(destination);
+            if (!UpdateService.VerifySha256(destination, expectedHash))
+            {
+                try { File.Delete(destination); } catch { }
+                UpdateHashText.Text = L.Format("UpdateSha256", actualHash) + "\n" + L["UpdateUnsignedWarning"];
+                UpdateHashText.Visibility = Visibility.Visible;
+                AutomationProperties.SetName(UpdateHashText, L["UpdateHashLabel"] + " " + actualHash);
+                UpdateStatusText.Announce(L.Format("UpdateHashMismatch", destination));
+                MessageBox.Show(this, L.Format("UpdateHashMismatch", destination), L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            UpdateHashText.Text = L.Format("UpdateSha256", actualHash) + "\n" + L["UpdateUnsignedWarning"];
+            UpdateHashText.Visibility = Visibility.Visible;
+            AutomationProperties.SetName(UpdateHashText, L["UpdateHashLabel"] + " " + actualHash + " " + L["UpdateUnsignedWarning"]);
             UpdateStatusText.Announce(L.Format("UpdateDownloaded", destination));
             var answer = MessageBox.Show(this, L.Format("UpdateDownloadedPrompt", destination), L["CheckUpdatesTitle"], MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (answer == MessageBoxResult.Yes)

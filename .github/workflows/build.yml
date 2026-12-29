@@ -28,6 +28,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Run tests
+        shell: pwsh
+        run: dotnet test EasyDownload.Tests\EasyDownload.Tests.csproj --configuration Release
+
       - name: Ensure Inno Setup
         shell: pwsh
         run: |
@@ -49,10 +53,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           $portable = "release-assets\EasyDownload-Portable-$version.zip"
           $setup = "release-assets\EasyDownload-Setup-$version.exe"
-          Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt -DestinationPath $portable -Force
+          Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt, third-party-licenses -DestinationPath $portable -Force
           Copy-Item "installer-output\EasyDownload-Setup-$version.exe" $setup -Force
           Copy-Item "LICENSE.txt" "release-assets\LICENSE.txt" -Force
-          $checksumLines = foreach ($file in @($setup, $portable, "release-assets\LICENSE.txt")) {
+          Copy-Item "third-party-licenses\FFmpeg-LICENSE.txt" "release-assets\FFmpeg-LICENSE.txt" -Force
+          Copy-Item "third-party-licenses\yt-dlp-LICENSE.txt" "release-assets\yt-dlp-LICENSE.txt" -Force
+          $checksumLines = foreach ($file in @($setup, $portable, "release-assets\LICENSE.txt", "release-assets\FFmpeg-LICENSE.txt", "release-assets\yt-dlp-LICENSE.txt")) {
             $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $(Split-Path $file -Leaf)"
           }

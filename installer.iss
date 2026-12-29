@@ -63,6 +63,8 @@ Source: "dist-csharp\EasyDownload.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist-csharp\yt-dlp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist-csharp\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "third-party-licenses\FFmpeg-LICENSE.txt"; DestDir: "{app}\third-party-licenses"; Flags: ignoreversion
+Source: "third-party-licenses\yt-dlp-LICENSE.txt"; DestDir: "{app}\third-party-licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

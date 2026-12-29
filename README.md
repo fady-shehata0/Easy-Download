@@ -41,6 +41,7 @@
 - **المطور:** فادي شحاته (Fady Shehata)
 - **الإصدار الحالي:** 2.1.0
 - **الترخيص:** [LICENSE.txt](LICENSE.txt)
+- **الكود:** الكود متاح للاطلاع، والاستخدام شخصي غير تجاري حسب الترخيص.
 - **الإصدارات:** [github.com/fady-shehata0/Easy-Download/releases](https://github.com/fady-shehata0/Easy-Download/releases)
 
 ### المزايا الرئيسية
@@ -190,6 +191,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\publish-github.ps1 -CreateRel
 
 ### License
 See [LICENSE.txt](LICENSE.txt). Bundled `yt-dlp` (Unlicense) and `FFmpeg` (GPL/LGPL depending on build) remain under their respective licenses.
+
+The code is available for inspection; use is personal and non-commercial under the current license.
+
+### Third-party licenses
+- **FFmpeg:** the bundled build is GPL v3 or later (`--enable-gpl --enable-version3`). See [third-party-licenses/FFmpeg-LICENSE.txt](third-party-licenses/FFmpeg-LICENSE.txt).
+- **yt-dlp:** Unlicense. See [third-party-licenses/yt-dlp-LICENSE.txt](third-party-licenses/yt-dlp-LICENSE.txt).
 
 ---
 

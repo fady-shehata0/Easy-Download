@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace EasyDownload.Services;
@@ -13,6 +14,7 @@ public sealed class UpdateInfo
     public string ReleaseUrl { get; init; } = AppInfo.ReleasesUrl;
     public string ReleaseNotes { get; init; } = "";
     public string? InstallerDownloadUrl { get; init; }
+    public string? ChecksumDownloadUrl { get; init; }
     public string? Error { get; init; }
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
 }
@@ -67,6 +69,7 @@ public sealed class UpdateService
             var notes = GetString(root, "body");
 
             string? installerUrl = null;
+            string? checksumUrl = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 string? firstExe = null;
@@ -75,11 +78,16 @@ public sealed class UpdateService
                     var name = GetString(asset, "name");
                     var url = GetString(asset, "browser_download_url");
                     if (string.IsNullOrWhiteSpace(url)) continue;
+                    if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumUrl = url;
+                        continue;
+                    }
                     if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
                         name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
                     {
                         installerUrl = url;
-                        break;
+                        continue;
                     }
                     if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && firstExe == null)
                         firstExe = url;
@@ -95,7 +103,8 @@ public sealed class UpdateService
                 LatestVersion = string.IsNullOrWhiteSpace(latest) ? tag : latest,
                 ReleaseUrl = releaseUrl,
                 ReleaseNotes = notes ?? "",
-                InstallerDownloadUrl = installerUrl
+                InstallerDownloadUrl = installerUrl,
+                ChecksumDownloadUrl = checksumUrl
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -133,6 +142,7 @@ public sealed class UpdateService
                 received += read;
                 progress?.Report((received, total));
             }
+
             target.Close();
             if (File.Exists(destinationPath)) File.Delete(destinationPath);
             File.Move(tempPath, destinationPath);
@@ -142,6 +152,32 @@ public sealed class UpdateService
             try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
             throw;
         }
+    }
+
+    public static string ComputeSha256(string filePath)
+    {
+        using var stream = File.OpenRead(filePath);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    public static bool VerifySha256(string filePath, string expectedHash)
+    {
+        if (string.IsNullOrWhiteSpace(expectedHash)) return false;
+        var expected = expectedHash.Trim();
+        if (expected.Length != 64) return false;
+        return string.Equals(ComputeSha256(filePath), expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string? ParseExpectedSha256(string checksumFileText, string installerFileName)
+    {
+        foreach (var line in checksumFileText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+        {
+            var parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            if (string.Equals(parts[^1].TrimStart('*'), installerFileName, StringComparison.OrdinalIgnoreCase))
+                return parts[0];
+        }
+        return null;
     }
 
     private static string GetString(JsonElement element, string name)

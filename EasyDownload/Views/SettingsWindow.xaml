@@ -86,6 +86,11 @@
                         <controls:LiveTextBlock x:Name="UpdateStatusText" LiveSetting="Polite"
                                                 TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TextBrush}"
                                                 Margin="0,0,0,10"/>
+                        <TextBox x:Name="UpdateHashText" IsReadOnly="True" TextWrapping="Wrap"
+                                 BorderThickness="0" Background="Transparent" Padding="0"
+                                 FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                 Margin="0,0,0,10" Visibility="Collapsed"
+                                 AutomationProperties.Name="Downloaded installer SHA-256"/>
                         <WrapPanel Margin="-4,0,-4,0">
                             <Button x:Name="CheckUpdatesButton" Click="CheckUpdates_Click" Margin="4,4" MinWidth="0" Padding="16,9"/>
                             <Button x:Name="DownloadUpdateButton" Click="DownloadUpdate_Click" Margin="4,4" MinWidth="0" Padding="16,9"
