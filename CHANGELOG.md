@@ -1,5 +1,27 @@
 # سجل التغييرات | Changelog
 
+## 2.1.1 — 2026-12-29
+
+### Build & Release Hardening
+- FFmpeg is pinned to a specific build and verified by SHA-256 before the build continues.
+- The csproj `<Version>` is the single source for application and installer versioning.
+- Added global exception handlers with logs under `%LOCALAPPDATA%\EasyDownload\logs` and an accessible copy-details window.
+- Update checks now reject releases without a Setup `.exe` asset instead of downloading an arbitrary executable.
+- Release 2.1.1 is built from the final commit and tagged after all fixes.
+
+### yt-dlp Engine
+- The engine update target is `%LOCALAPPDATA%\EasyDownload\tools\yt-dlp.exe`, with the backup beside it.
+- User tools directory is checked before the application base directory.
+- Permission and disk errors now show specific Arabic/English messages.
+
+### Errors, Playlists & Accessibility
+- Added HTTP 401/403 access-denied translation and removed 429 from network-error matching.
+- Playlist metadata is fetched only when the URL has a playlist hint.
+- Playlist rows use bound accessible names and a responsive name/duration grid.
+- Clipboard banner strings are localized; deactivation hides the banner without marking the URL handled.
+- Technical-details copy now announces «تم النسخ / Copied» by screen reader.
+- Accessibility test matrix remains untested until real NVDA/Narrator sessions are completed.
+
 ## 2.1.0 — 2026-12-29
 
 ### Accessibility

@@ -39,7 +39,7 @@
 **إيزي داونلود — التنزيل السهل** برنامج سطح مكتب احترافي لنظام Windows لتنزيل الفيديو والصوت من **YouTube** و **SoundCloud** وأكثر من **1000 موقع** عبر محرك `yt-dlp` المرفق، مع دعم كامل للروابط المباشرة عبر HTTP/HTTPS. مبني بلغة **C# 12** وتقنية **WPF** على **.NET 8**، ويُوزَّع كملف تنفيذي واحد مستقل (Self-contained) مع مثبّت Inno Setup يدعم العربية والإنجليزية.
 
 - **المطور:** فادي شحاته (Fady Shehata)
-- **الإصدار الحالي:** 2.1.0
+- **الإصدار الحالي:** 2.1.1
 - **الترخيص:** [LICENSE.txt](LICENSE.txt)
 - **الكود:** الكود متاح للاطلاع، والاستخدام شخصي غير تجاري حسب الترخيص.
 - **الإصدارات:** [github.com/fady-shehata0/Easy-Download/releases](https://github.com/fady-shehata0/Easy-Download/releases)
@@ -91,10 +91,10 @@
 - إشعار صوتي وقائمة «حول البرنامج» بروابط التواصل والمتابعة.
 
 ### التثبيت
-1. نزّل `EasyDownload-Setup-2.1.0.exe` من [صفحة الإصدارات](https://github.com/fady-shehata0/Easy-Download/releases).
+1. نزّل `EasyDownload-Setup-2.1.1.exe` من [صفحة الإصدارات](https://github.com/fady-shehata0/Easy-Download/releases).
 2. شغّل المثبّت واختر اللغة (العربية/الإنجليزية) ووافق على اتفاقية الترخيص.
 3. ينشئ المثبّت اختصاراً على سطح المكتب وفي قائمة ابدأ، ويثبّت `EasyDownload.exe` مع `yt-dlp.exe` و`ffmpeg.exe`.
-4. يمكن أيضاً استخدام النسخة المحمولة `EasyDownload-Portable-2.1.0.zip` بدون تثبيت.
+4. يمكن أيضاً استخدام النسخة المحمولة `EasyDownload-Portable-2.1.1.zip` بدون تثبيت.
 5. للتحقق من سلامة الملفات استخدم `SHA256SUMS.txt` المرفق مع الإصدار.
 
 ### اختصارات لوحة المفاتيح
@@ -179,7 +179,7 @@ The script uses the exact WinGet package identifier and accepts the package/sour
 Outputs:
 - `dist-csharp\EasyDownload.exe` — self-contained portable executable
 - `dist-csharp\yt-dlp.exe`, `dist-csharp\ffmpeg.exe`
-- `installer-output\EasyDownload-Setup-2.1.0.exe`
+- `installer-output\EasyDownload-Setup-2.1.1.exe`
 
 ### Project structure
 ```
@@ -209,7 +209,7 @@ docs/                             Architecture, release notes and screenshots
 - Release notes are taken from `docs/release-notes-<tag>.md` when present (see [docs/release-notes-v2.1.0.md](docs/release-notes-v2.1.0.md)); otherwise bilingual notes are generated automatically.
 
 ```powershell
-git tag v2.1.0
+git tag v2.1.1
 git push origin main --tags
 ```
 
