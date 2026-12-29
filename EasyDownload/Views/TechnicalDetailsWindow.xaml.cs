@@ -20,12 +20,12 @@ public partial class TechnicalDetailsWindow : Window
         AutomationProperties.SetName(CopyButton, L["Copy"]);
         AutomationProperties.SetName(CloseButton, L["Close"]);
         DetailsText.Focus();
-        DetailsText.SelectAll();
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(DetailsText.Text);
+        CopyStatus.Announce(L["Copied"]);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
