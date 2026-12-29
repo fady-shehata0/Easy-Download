@@ -19,20 +19,26 @@ public partial class App : Application
 
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        e.Handled = true;
-        HandleException(e.Exception, "DispatcherUnhandledException");
+        LogException(e.Exception, "DispatcherUnhandledException");
+        var closeProgram = ShowExceptionWindow(e.Exception, "DispatcherUnhandledException", allowContinue: true);
+        e.Handled = !closeProgram;
+        if (closeProgram) Application.Current?.Shutdown(-1);
     }
 
     private static void OnAppDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         var exception = e.ExceptionObject as Exception ?? new Exception("Unhandled non-CLI exception.");
-        HandleException(exception, "AppDomain.UnhandledException");
+        LogException(exception, "AppDomain.UnhandledException");
     }
 
     private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
         e.SetObserved();
-        HandleException(e.Exception, "TaskScheduler.UnobservedTaskException");
+        var remaining = e.Exception.Flatten().InnerExceptions
+            .Where(x => x is not OperationCanceledException and not TaskCanceledException)
+            .ToArray();
+        if (remaining.Length > 0)
+            LogException(new AggregateException(remaining), "TaskScheduler.UnobservedTaskException");
     }
 
     private static void HandleException(Exception exception, string source)
@@ -56,14 +62,16 @@ public partial class App : Application
         }
     }
 
-    private static void ShowExceptionWindow(Exception exception, string source)
+    private static bool ShowExceptionWindow(Exception exception, string source, bool allowContinue = false)
     {
+        bool closeProgram = false;
         void Show()
         {
             try
             {
-                var window = new ExceptionWindow(exception, source);
-                window.ShowDialog();
+                var window = new ExceptionWindow(exception, source, allowContinue);
+                var result = window.ShowDialog();
+                closeProgram = allowContinue && result == false;
             }
             catch
             {
@@ -82,7 +90,8 @@ public partial class App : Application
         }
         else
         {
-            dispatcher.BeginInvoke(new Action(Show));
+            dispatcher.Invoke(Show);
         }
+        return closeProgram;
     }
 }

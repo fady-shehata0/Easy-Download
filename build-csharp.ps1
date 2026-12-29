@@ -88,7 +88,13 @@ if (-not (Test-Path -LiteralPath $ytDlpPath -PathType Leaf) -or
 
 # --- FFmpeg (placed beside the app for merging video/audio and audio conversion) ---
 $ffmpegPath = Join-Path $outputDirectory "ffmpeg.exe"
-Write-Host "Downloading FFmpeg $ffmpegVersion..."
+$ffmpegVersionPath = Join-Path $outputDirectory "ffmpeg-version.txt"
+$ffmpegVersionMatches = (Test-Path -LiteralPath $ffmpegVersionPath -PathType Leaf) -and
+    ((Get-Content -LiteralPath $ffmpegVersionPath -Raw).Trim() -eq $ffmpegVersion)
+if ((Test-Path -LiteralPath $ffmpegPath -PathType Leaf) -and $ffmpegVersionMatches) {
+    Write-Host "FFmpeg $ffmpegVersion already present: $ffmpegPath"
+} else {
+    Write-Host "Downloading FFmpeg $ffmpegVersion..."
     $ffmpegZip = Join-Path $env:TEMP "ffmpeg-essentials.zip"
     $ffmpegExtract = Join-Path $env:TEMP "ffmpeg-essentials-extract"
     try {
@@ -110,18 +116,17 @@ Write-Host "Downloading FFmpeg $ffmpegVersion..."
         $found = Get-ChildItem -Path $ffmpegExtract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
         if ($null -ne $found) {
             Copy-Item -LiteralPath $found.FullName -Destination $ffmpegPath -Force
+            Set-Content -LiteralPath $ffmpegVersionPath -Value $ffmpegVersion -Encoding ascii
             Write-Host "FFmpeg placed at: $ffmpegPath"
         } else {
-            Write-Warning "ffmpeg.exe not found inside the downloaded archive."
+            throw "ffmpeg.exe not found inside the downloaded archive."
         }
     } catch {
-        if ($_.Exception.Message -like "*SHA-256 verification*") {
-            throw
-        }
-        Write-Warning "FFmpeg download failed: $($_.Exception.Message). The app still works with direct links and original audio. Place ffmpeg.exe next to EasyDownload.exe."
+        throw "FFmpeg download failed: $($_.Exception.Message)"
     } finally {
         if (Test-Path $ffmpegZip) { Remove-Item $ffmpegZip -Force -ErrorAction SilentlyContinue }
         if (Test-Path $ffmpegExtract) { Remove-Item $ffmpegExtract -Recurse -Force -ErrorAction SilentlyContinue }
+}
 }
 
 # --- Inno Setup installer ---

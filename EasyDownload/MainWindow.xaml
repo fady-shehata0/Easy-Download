@@ -285,7 +285,6 @@
                                     <ListBox.ItemContainerStyle>
                                         <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
-                                            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding DurationText}"/>
                                         </Style>
                                     </ListBox.ItemContainerStyle>
                                     <ListBox.ItemTemplate>

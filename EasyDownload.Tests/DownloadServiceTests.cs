@@ -76,7 +76,7 @@ public sealed class DownloadServiceTests
     [InlineData("ERROR: HTTP Error 403", "ErrorAccessDenied")]
     [InlineData("ERROR: Connection reset by peer", "ErrorNetwork")]
     [InlineData("ERROR: HTTP Error 500", "ErrorNetwork")]
-    [InlineData("ERROR: HTTP Error 429", "ErrorGeneric")]
+    [InlineData("ERROR: HTTP Error 429", "ErrorRateLimited")]
     [InlineData("ERROR: No space left on device", "ErrorDiskFull")]
     [InlineData("ERROR: ffmpeg not found", "ErrorFfmpegMissing")]
     [InlineData("ERROR: Requested format is not available", "ErrorFormatUnavailable")]
@@ -93,5 +93,23 @@ public sealed class DownloadServiceTests
         {
             localization.Language = oldLanguage;
         }
+    }
+
+    [Theory]
+    [InlineData("ERROR: Unable to extract webpage: HTTP Error 403: Forbidden", "ErrorAccessDenied")]
+    [InlineData("ERROR: Forbidden", "ErrorGeneric")]
+    [InlineData("ERROR: Access denied", "ErrorGeneric")]
+    [InlineData("ERROR: Unauthorized", "ErrorGeneric")]
+    [InlineData("ERROR: HTTP Error 403: Forbidden", "ErrorAccessDenied")]
+    public void ErrorTranslator_AccessDeniedCases_ReturnsExpectedKey(string raw, string expectedKey)
+    {
+        var localization = AppLocalization.Instance;
+        var oldLanguage = localization.Language;
+        try
+        {
+            localization.Language = AppLanguage.English;
+            Assert.Equal(localization[expectedKey], ErrorTranslator.Translate(raw, localization));
+        }
+        finally { localization.Language = oldLanguage; }
     }
 }

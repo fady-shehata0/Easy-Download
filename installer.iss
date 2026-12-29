@@ -1,6 +1,10 @@
 ﻿; Inno Setup script for Easy Download (إيزي داونلود - التنزيل السهل)
 ; Build with Inno Setup 6+ (ISCC.exe installer.iss)
 
+#ifndef MyAppVersion
+#error Build this installer with build-csharp.ps1 so MyAppVersion is supplied.
+#endif
+
 #define MyAppName "إيزي داونلود - التنزيل السهل"
 #define MyAppPublisher "فادي شحاته (Fady Shehata)"
 #define MyAppURL "https://github.com/fady-shehata0/Easy-Download"

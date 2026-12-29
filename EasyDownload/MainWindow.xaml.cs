@@ -116,6 +116,7 @@ public partial class MainWindow : Window
     private void Window_Deactivated(object sender, EventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
+        _clipboardUrlsAsked.Remove(_clipboardOfferUrl);
         _clipboardOfferUrl = "";
         ClipboardBanner.Visibility = Visibility.Collapsed;
     }
@@ -137,7 +138,7 @@ public partial class MainWindow : Window
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
-            StatusText.Announce(L["ClipboardNoValidUrl"]);
+            // Invalid clipboard text is intentionally silent.
             return;
         }
         if (_clipboardHandledUrls.Contains(text) || _clipboardUrlsAsked.Contains(text)) return;
@@ -185,6 +186,7 @@ public partial class MainWindow : Window
     {
         FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Title = L["AppTitle"];
+        PlaylistListBox.Items.Refresh();
 
         // Menu
         MenuFile.Header = L["MenuFile"];
@@ -1109,7 +1111,8 @@ public partial class MainWindow : Window
                 var prompt = L.Format("UpdateFoundPrompt", info.LatestVersion, info.CurrentVersion, notes);
                 StatusText.Announce(L.Format("UpdateAvailable", info.LatestVersion, info.CurrentVersion));
                 var answer = MessageBox.Show(this, prompt, L["UpdateFoundTitle"], MessageBoxButton.YesNo, MessageBoxImage.Information);
-                if (answer == MessageBoxResult.Yes) OpenExternal(info.ReleaseUrl);
+                if (answer == MessageBoxResult.Yes)
+                    await DownloadAndInstallUpdateAsync(info);
             }
             else
             {
@@ -1134,6 +1137,45 @@ public partial class MainWindow : Window
         {
             StatusText.Announce(L["OpenReleaseError"]);
             MessageBox.Show(this, L["OpenReleaseError"] + "\n" + url, L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(UpdateInfo info)
+    {
+        if (string.IsNullOrWhiteSpace(info.InstallerDownloadUrl) || string.IsNullOrWhiteSpace(info.ChecksumDownloadUrl))
+        {
+            OpenExternal(info.ReleaseUrl);
+            return;
+        }
+        try
+        {
+            var version = string.IsNullOrWhiteSpace(info.LatestVersion) ? "latest" : info.LatestVersion;
+            foreach (var c in Path.GetInvalidFileNameChars()) version = version.Replace(c, '_');
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            var destination = Path.Combine(downloads, $"EasyDownload-Setup-{version}.exe");
+            var checksumPath = Path.Combine(downloads, $"SHA256SUMS-{version}.txt");
+            StatusText.Announce(L["DownloadingUpdateIndeterminate"]);
+            await _updateService.DownloadFileAsync(info.InstallerDownloadUrl, destination, null);
+            await _updateService.DownloadFileAsync(info.ChecksumDownloadUrl, checksumPath, null);
+            var checksumText = await File.ReadAllTextAsync(checksumPath);
+            var expected = UpdateService.ParseExpectedSha256(checksumText, Path.GetFileName(destination));
+            if (string.IsNullOrWhiteSpace(expected) || !UpdateService.VerifySha256(destination, expected))
+            {
+                try { File.Delete(destination); } catch { }
+                MessageBox.Show(this, L.Format("UpdateHashMismatch", destination), L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(destination)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                Arguments = "/SILENT /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS=no"
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Announce(L.Format("UpdateCheckFailed", ex.Message));
+            MessageBox.Show(this, L.Format("UpdateCheckFailed", ex.Message), L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

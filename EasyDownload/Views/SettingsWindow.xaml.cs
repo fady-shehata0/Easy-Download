@@ -190,14 +190,25 @@ public partial class SettingsWindow : Window
     {
         var target = YtDlpEngineService.GetTargetPath();
         EngineCurrentVersionText.Text = L["EngineCheckingVersion"];
-        try
-        {
-            var version = await YtDlpEngineService.GetCurrentVersionAsync(target);
-            EngineCurrentVersionText.Text = string.IsNullOrWhiteSpace(version) ? L["Missing"] : version;
-        }
-        catch
+        EngineLocalUpdateText.Visibility = File.Exists(target) ? Visibility.Visible : Visibility.Collapsed;
+        EngineLocalUpdateText.Text = L["EngineLocalUpdated"];
+        var found = Tools.FindYtDlp();
+        if (found == null)
         {
             EngineCurrentVersionText.Text = L["Missing"];
+            EngineLocalUpdateText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            try
+            {
+            var version = await YtDlpEngineService.GetCurrentVersionAsync(found);
+            EngineCurrentVersionText.Text = string.IsNullOrWhiteSpace(version) ? L["Available"] : version;
+            }
+            catch
+            {
+                EngineCurrentVersionText.Text = L["Available"];
+            }
         }
         var date = YtDlpEngineService.GetLastUpdateDate(target);
         EngineLastUpdateText.Text = date.HasValue ? date.Value.ToLocalTime().ToString("yyyy-MM-dd") : L["EngineNever"];
@@ -269,6 +280,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetHelpText(UpdateHashText, L["UpdateUnsignedWarning"]);
         SectionEngineTitle.Text = L["SectionEngine"];
         EngineCurrentVersionLabel.Text = L["EngineCurrentVersion"];
+        EngineLocalUpdateText.Text = L["EngineLocalUpdated"];
         EngineLastUpdateLabel.Text = L["EngineLastUpdate"];
         EngineUpdateButton.Content = L["EngineUpdate"];
         EngineRestoreButton.Content = L["EngineRestore"];

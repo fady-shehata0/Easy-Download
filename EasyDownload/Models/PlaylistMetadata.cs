@@ -19,7 +19,6 @@ public sealed class PlaylistEntry : INotifyPropertyChanged
     public string DurationText => DurationSeconds is double d && d > 0
         ? TimeSpan.FromSeconds(d).ToString(d >= 3600 ? @"h\:mm\:ss" : @"m\:ss")
         : Services.AppLocalization.Instance["Unknown"];
-    public string AccessibleSummary => $"{Number} — {Name} — {DurationText}";
     public string AccessibleName => Services.AppLocalization.Instance.Format("PlaylistItemAccessible",
         Number, TotalCount, Name, DurationText);
     public event PropertyChangedEventHandler? PropertyChanged;

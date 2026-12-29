@@ -120,6 +120,8 @@
                             <TextBlock x:Name="EngineCurrentVersionLabel" Grid.Column="0" Foreground="{DynamicResource TextBrush}"/>
                             <TextBlock x:Name="EngineCurrentVersionText" Grid.Column="1" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                         </Grid>
+                        <TextBlock x:Name="EngineLocalUpdateText" Margin="150,0,0,8" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}" Visibility="Collapsed"/>
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="150"/>

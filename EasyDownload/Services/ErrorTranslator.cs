@@ -10,8 +10,9 @@ public static class ErrorTranslator
         new("ErrorPrivate", "private video", "this video is private", "video is private", "login required: private"),
         new("ErrorGeoBlocked", "not available in your country", "not available in this country", "geo restricted", "geographic restrictions", "blocked in your country"),
         new("ErrorLoginRequired", "sign in to confirm", "login required", "requires authentication", "please sign in", "this content is age restricted"),
+        new("ErrorAccessDenied", "http error 401", "http error 403", "http error 403: forbidden", "http error 401: unauthorized", "http error 403: access denied", "unable to extract: http error 403", "unable to extract webpage: http error 403"),
         new("ErrorBadUrl", "unsupported url", "invalid url", "unable to extract", "no video formats found", "enter a valid HTTP"),
-        new("ErrorAccessDenied", "http error 401", "http error 403", "forbidden", "unauthorized", "access denied"),
+        new("ErrorRateLimited", "http error 429", "status 429"),
         new("ErrorNetwork", "unable to download", "connection reset", "connection refused", "timed out", "timeout", "network is unreachable", "name resolution", "http error 5", "temporary failure"),
         new("ErrorDiskFull", "no space left on device", "disk full", "insufficient disk space", "not enough space"),
         new("ErrorFfmpegMissing", "ffmpeg not found", "ffmpeg is not installed", "ffmpeg location", "this format requires FFmpeg"),
@@ -21,11 +22,13 @@ public static class ErrorTranslator
     public static string Translate(string raw, AppLocalization localization)
     {
         if (string.IsNullOrWhiteSpace(raw)) return localization["ErrorGeneric"];
-        foreach (var rule in Rules)
-        {
-            if (rule.Patterns.Any(pattern => raw.Contains(pattern, StringComparison.OrdinalIgnoreCase)))
-                return localization[rule.Key];
-        }
+        var match = Rules
+            .SelectMany(rule => rule.Patterns
+                .Where(pattern => raw.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                .Select(pattern => (rule, pattern)))
+            .OrderByDescending(x => x.pattern.Length)
+            .FirstOrDefault();
+        if (match.rule is not null) return localization[match.rule.Key];
         return localization["ErrorGeneric"];
     }
 }
