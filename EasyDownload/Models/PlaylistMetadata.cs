@@ -7,6 +7,7 @@ public sealed class PlaylistEntry : INotifyPropertyChanged
 {
     private bool _isSelected;
     public int Number { get; init; }
+    public int TotalCount { get; init; }
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public double? DurationSeconds { get; init; }
@@ -19,6 +20,8 @@ public sealed class PlaylistEntry : INotifyPropertyChanged
         ? TimeSpan.FromSeconds(d).ToString(d >= 3600 ? @"h\:mm\:ss" : @"m\:ss")
         : Services.AppLocalization.Instance["Unknown"];
     public string AccessibleSummary => $"{Number} — {Name} — {DurationText}";
+    public string AccessibleName => Services.AppLocalization.Instance.Format("PlaylistItemAccessible",
+        Number, TotalCount, Name, DurationText);
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 

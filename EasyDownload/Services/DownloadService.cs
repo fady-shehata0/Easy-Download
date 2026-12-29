@@ -161,6 +161,7 @@ public sealed class DownloadService
                 result.Entries.Add(new PlaylistEntry
                 {
                     Number = number++,
+                    TotalCount = entries.Count,
                     Id = entry.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
                     Name = entryName ?? "",
                     DurationSeconds = duration
@@ -171,6 +172,7 @@ public sealed class DownloadService
                 result.Entries.Add(new PlaylistEntry
                 {
                     Number = 1,
+                    TotalCount = 1,
                     Id = root.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
                     Name = name ?? "",
                     DurationSeconds = root.TryGetProperty("duration", out var duration) && duration.ValueKind == JsonValueKind.Number &&

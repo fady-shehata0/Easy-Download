@@ -476,13 +476,16 @@ public partial class MainWindow : Window
         }
 
         EnsureDownloadFolder();
-        _isPreparingPlaylist = true;
-        UpdateStartButton();
-        Announce(L["FetchingPlaylist"]);
         PlaylistMetadata? metadata = null;
-        if (!DownloadService.IsKnownDirectExtension(uri))
+        var shouldFetchPlaylistMetadata = !DownloadService.IsKnownDirectExtension(uri) && UriHasPlaylistHint(uri);
+        if (shouldFetchPlaylistMetadata)
+        {
+            _isPreparingPlaylist = true;
+            UpdateStartButton();
+            Announce(L["FetchingPlaylist"]);
             metadata = await _service.FetchPlaylistMetadataAsync(uri.AbsoluteUri);
-        _isPreparingPlaylist = false;
+            _isPreparingPlaylist = false;
+        }
         UpdateStartButton();
         if (metadata?.IsPlaylist == true && metadata.VideoCount > 1)
         {
@@ -552,22 +555,8 @@ public partial class MainWindow : Window
         PlaylistListBox.SelectedItems.Clear();
         UpdatePlaylistSelection();
         PlaylistListBox.UpdateLayout();
-        ApplyPlaylistAutomationNames();
         PlaylistListBox.Focus();
         Announce(L.Format("PlaylistReadyAnnounce", metadata.Name, metadata.VideoCount));
-    }
-
-    private void ApplyPlaylistAutomationNames()
-    {
-        if (_playlistMetadata == null) return;
-        foreach (var entry in _playlistMetadata.Entries)
-        {
-            var item = PlaylistListBox.ItemContainerGenerator.ContainerFromItem(entry) as ListBoxItem;
-            if (item == null) continue;
-            AutomationProperties.SetName(item, L.Format("PlaylistItemAccessible", entry.Number,
-                _playlistMetadata.VideoCount, entry.Name, entry.DurationText));
-            AutomationProperties.SetItemStatus(item, entry.DurationText);
-        }
     }
 
     private void UpdatePlaylistSelection()
@@ -596,7 +585,6 @@ public partial class MainWindow : Window
         foreach (var entry in _playlistMetadata.Entries)
             entry.IsSelected = PlaylistListBox.SelectedItems.Contains(entry);
         UpdatePlaylistSelection();
-        ApplyPlaylistAutomationNames();
         if (PlaylistListBox.SelectedItem is PlaylistEntry current)
             Announce(L.Format("PlaylistItemAnnounce", current.Number, _playlistMetadata.VideoCount, current.Name, current.DurationText));
     }
