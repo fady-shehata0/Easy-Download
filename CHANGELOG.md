@@ -20,6 +20,7 @@
 - Updated window title and metadata to «إيزي داونلود - التنزيل السهل».
 - Cleaned the repository for GitHub: removed legacy Python version and build artifacts, added `.gitignore`, bilingual README, GitHub Actions build/release workflow, and `scripts/publish-github.ps1`.
 - Installer 2.1.0 rebuilt with proper Arabic UTF-8 text, GitHub URLs, bilingual license page, and desktop shortcut.
+- Portfolio-ready documentation: bilingual README with application screenshots, architecture guide (`docs/ARCHITECTURE.md`), contributing guide, security policy, and GitHub issue templates.
 
 ## 2.0.0 — 2026-12-29
 - Rebranded to «إيزي داونلود - التنزيل السهل» with new icon and gradient UI.

@@ -1,119 +1,81 @@
-# إيزي داونلود - التنزيل السهل | Easy Download
+<div align="center">
 
-برنامج تنزيل وسائط احترافي لنظام Windows بواجهة WPF (C# / .NET 8)، يدعم تنزيل الفيديو والصوت من YouTube وSoundCloud وأكثر من 1000 موقع عبر محرك `yt-dlp` المرفق، إضافة إلى الروابط المباشرة عبر HTTP/HTTPS.
+<img src="EasyDownload/Assets/logo.png" alt="Easy Download logo" width="120" />
+
+# إيزي داونلود — التنزيل السهل
+### Easy Download — Simple Downloading
+
+**A professional, accessible Windows media downloader built with C# 12, WPF and .NET 8.**
+
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?logo=windows&logoColor=white)](https://github.com/fady-shehata0/Easy-Download/releases)
+[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![UI](https://img.shields.io/badge/UI-WPF-2F81F7)](https://learn.microsoft.com/dotnet/desktop/wpf/)
+[![Accessibility](https://img.shields.io/badge/accessibility-NVDA%20%2F%20Narrator-22C55E)](#accessibility--إمكانية-الوصول)
+[![License](https://img.shields.io/badge/license-see%20LICENSE.txt-lightgrey)](LICENSE.txt)
+[![GitHub release](https://img.shields.io/github/v/release/fady-shehata0/Easy-Download?color=2F81F7)](https://github.com/fady-shehata0/Easy-Download/releases)
+
+[English](#english) · [العربية](#العربية) · [التنزيل](#-التنزيل--download) · [البناء من المصدر](#-البناء-من-المصدر--build-from-source) · [المطور](#-المطور--author)
+
+</div>
+
+---
+
+## 📸 لقطات من البرنامج | Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/main-window.png" alt="Easy Download main window — completed download with side download list" width="92%" />
+</p>
+
+| Settings & GitHub updates | Download history | About & contact |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/settings-updates.png" alt="Settings window with GitHub updates section" /> | <img src="docs/screenshots/history.png" alt="Download history window" /> | <img src="docs/screenshots/about.png" alt="About window with developer links" /> |
+
+---
+
+## العربية
+
+### عن البرنامج
+**إيزي داونلود — التنزيل السهل** برنامج سطح مكتب احترافي لنظام Windows لتنزيل الفيديو والصوت من **YouTube** و **SoundCloud** وأكثر من **1000 موقع** عبر محرك `yt-dlp` المرفق، مع دعم كامل للروابط المباشرة عبر HTTP/HTTPS. مبني بلغة **C# 12** وتقنية **WPF** على **.NET 8**، ويُوزَّع كملف تنفيذي واحد مستقل (Self-contained) مع مثبّت Inno Setup يدعم العربية والإنجليزية.
 
 - **المطور:** فادي شحاته (Fady Shehata)
 - **الإصدار الحالي:** 2.1.0
 - **الترخيص:** [LICENSE.txt](LICENSE.txt)
-- **GitHub:** <https://github.com/fady-shehata0/Easy-Download>
-- **الإصدارات:** <https://github.com/fady-shehata0/Easy-Download/releases>
+- **الإصدارات:** [github.com/fady-shehata0/Easy-Download/releases](https://github.com/fady-shehata0/Easy-Download/releases)
 
-## المزايا
+### المزايا الرئيسية
 
-### التنزيل والصيغ
+#### تنزيل احترافي
 - فيديو MP4: أفضل جودة، 1080p، 720p، 480p، 360p.
 - صوت: MP3 بجودة عالية، M4A، WAV، والصوت الأصلي بدون تحويل.
-- محرك `yt-dlp.exe` وإضافة `ffmpeg.exe` مرفقان مع البرنامج والمثبّت، فلا يحتاج المستخدم إلى تنزيل أي أدوات.
-- الروابط المباشرة تُنزَّل عبر HttpClient المدمج مع دعم الاستئناف (HTTP Range).
-- إيقاف مؤقت واستئناف وإلغاء وإعادة محاولة، وقائمة انتظار وقائمة تنزيلات جانبية.
+- محرك `yt-dlp.exe` وإضافة `ffmpeg.exe` مرفقان مع البرنامج والمثبّت.
+- الروابط المباشرة تُنزَّل عبر `HttpClient` المدمج مع دعم الاستئناف (HTTP Range).
+- قائمة انتظار، إيقاف مؤقت/استئناف/إلغاء/إعادة محاولة، وقائمة تنزيلات جانبية.
 
-### الواجهة والتخصيص
+#### إمكانية الوصول
+- **إعلانات فورية (UIA Live Regions):** حالة التنزيل تُقرأ تلقائياً عند البدء، تغيّر المرحلة، الإيقاف المؤقت، الاستئناف، الاكتمال (مع مجلد الحفظ)، الفشل، والإلغاء — دون الحاجة لنقل التركيز.
+- **F9** أو «التنزيلات ← قراءة حالة التنزيل» لسماع الحالة في أي وقت.
+- قائمة التنزيلات وسجل التنزيلات وبيانات «حول البرنامج» قوائم قابلة للتنقل بالأسهم مع أسماء وصولية كاملة لكل سطر.
+- شريط حالة دائم يعرض ملخص التنزيل الحالي أو آخر تنزيل.
+- دعم كامل للوحة المفاتيح والأسطرة (Screen Reader) واتجاه RTL/LTR.
+
+#### الواجهة والتخصيص
 - واجهة عربية/إنجليزية كاملة مع اتجاه RTL/LTR.
 - مظهر فاتح ومظهر داكن.
-- تكبير/تصغير الواجهة (70% – 200%) مع حفظ المستوى.
-- ملء الشاشة (F11)، وأيقونة وخلفية متدرجة وهوية بصرية موحّدة.
-- سحب وإفلات الروابط أو ملفات `.url`/`.txt` داخل النافذة.
-- إعدادات محفوظة: اللغة، الصيغة الافتراضية، مجلد الحفظ، المظهر، التكبير، التحقق التلقائي من التحديثات.
+- تكبير/تصغير الواجهة (70% – 200%) وحفظ المستوى.
+- ملء الشاشة (F11)، سحب وإفلات الروابط والملفات، اتفاقية ترخيص ثنائية اللغة.
 
-### إمكانية الوصول (قارئ الشاشة)
-- **إعلانات فورية (Live Regions):** حالة التنزيل تُعلن تلقائياً عند البدء، مراحل الدمج/استخراج الصوت، الإيقاف المؤقت، الاستئناف، الاكتمال، الفشل، والإلغاء — دون الحاجة إلى نقل التركيز.
-- **قراءة الحالة في أي وقت:** اضغط `F9` أو اختر «التنزيلات ← قراءة حالة التنزيل»، ويُحدَّث اسم عنصر القائمة تلقائياً بحالة التنزيل الحالية.
-- **قائمة التنزيلات:** التنقل بين السطور بالسهمين أعلى/أسفل، وكل سطر يحمل اسماً وصولياً كاملاً (الاسم، الصيغة، الحالة، التقدم، الحجم، السرعة).
-- **سجل التنزيلات:** قائمة بسطور قابلة للتنقل بالأسهم مع قراءة كاملة لكل سجل.
-- **حول البرنامج:** سطور البيانات وروابط التواصل في قوائم يمكن التنقل بينها بالأسهم وفتح الروابط بـ Enter أو النقر المزدوج.
-- **شريط القوائم:** الوصول إليه بـ `F6` وخارجه عن ترتيب Tab.
-- دعم كامل للوحة المفاتيح: `Esc` لإغلاق الشاشات الفرعية، `Ctrl+,` للإعدادات، `Ctrl+D` للقائمة الجانبية، `Ctrl+P` للإيقاف/الاستئناف، `Ctrl+N` لتنزيل جديد.
+#### التحديثات وGitHub
+- التحقق التلقائي من وجود إصدار جديد على GitHub Releases عند التشغيل (قابل للتعطيل).
+- قسم «التحديثات والاتصال بـ GitHub» في الإعدادات: تحقق يدوي، تنزيل المثبّت مع عرض التقدم، فتح صفحة الإصدارات، وفتح المستودع.
+- إشعار صوتي وقائمة «حول البرنامج» بروابط التواصل والمتابعة.
 
-### التحديثات والتواصل
-- التحقق التلقائي من وجود إصدار جديد على GitHub عند تشغيل البرنامج (يمكن تعطيله من الإعدادات).
-- قسم «التحديثات والاتصال بـ GitHub» في الإعدادات: التحقق اليدوي، تنزيل المثبّت الجديد مع عرض التقدم، فتح صفحة الإصدارات، وفتح مستودع البرنامج.
-- أمر «التحقق من التحديثات...» في قائمة المساعدة.
-- بيانات التواصل مع المطور:
-  - فيسبوك: <https://fb.com/fady.shehata.eg>
-  - تليجرام: <https://t.me/fady_shehata>
-  - المدونة: <https://eng-fadyshehata.blogspot.com/>
-  - GitHub: <https://github.com/fady-shehata0>
-
-## التثبيت
-
-1. نزّل ملف `EasyDownload-Setup-2.1.0.exe` من [صفحة الإصدارات](https://github.com/fady-shehata0/Easy-Download/releases).
-2. شغّل المثبّت واختر اللغة (العربية/الإنجليزية)، ووافق على اتفاقية الترخيص.
+### التثبيت
+1. نزّل `EasyDownload-Setup-2.1.0.exe` من [صفحة الإصدارات](https://github.com/fady-shehata0/Easy-Download/releases).
+2. شغّل المثبّت واختر اللغة (العربية/الإنجليزية) ووافق على اتفاقية الترخيص.
 3. ينشئ المثبّت اختصاراً على سطح المكتب وفي قائمة ابدأ، ويثبّت `EasyDownload.exe` مع `yt-dlp.exe` و`ffmpeg.exe`.
+4. يمكن أيضاً استخدام النسخة المحمولة `EasyDownload-Portable-2.1.0.zip` بدون تثبيت.
 
-## البناء من المصدر
-
-### المتطلبات
-- Windows 10/11 (x64)
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (لبناء المثبّت)
-
-### الأوامر
-
-```powershell
-# بناء نسخة محمولة + تنزيل المحركات + إنشاء المثبّت
-powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1
-
-# بناء نسخة محمولة فقط (بدون مثبّت)
-powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1 -SkipInstaller
-
-# تشغيل البرنامج مباشرة من المصدر
-dotnet run --project EasyDownload\EasyDownload.csproj
-```
-
-المخرجات:
-- `dist-csharp\EasyDownload.exe` (نسخة محمولة بملف واحد، self-contained)
-- `dist-csharp\yt-dlp.exe` و`dist-csharp\ffmpeg.exe`
-- `installer-output\EasyDownload-Setup-2.1.0.exe`
-
-> يحمّل سكربت البناء `yt-dlp.exe` ويتحقق من بصمة SHA-256 الخاصة به، ويحمّل `ffmpeg.exe` عند الحاجة.
-
-## بنية المشروع
-
-```
-EasyDownload/                 مشروع WPF (.NET 8)
-  App.xaml                    أنماط الواجهة والسمات الديناميكية
-  MainWindow.xaml(.cs)        الشاشة الرئيسية وقائمة التنزيلات والإعلانات الصوتية
-  Controls/LiveTextBlock.cs   منطقة حية موثوقة لقارئ الشاشة (UIA Live Region)
-  Models/                     DownloadJob وHistoryEntry
-  Services/
-    AppInfo.cs                الإصدار والروابط الرسمية
-    DownloadService.cs        التنزيل عبر yt-dlp والروابط المباشرة
-    UpdateService.cs          التحقق من تحديثات GitHub وتنزيل المثبّت
-    Localization.cs           نصوص عربية/إنجليزية + الترخيص
-    ThemeService.cs           المظهر الفاتح/الداكن
-    Tools.cs                  تحديد مسار yt-dlp و ffmpeg
-  Views/                      SettingsWindow وHelpWindow وHistoryWindow
-build-csharp.ps1              بناء ونشر وتجميع المثبّت
-installer.iss                 سكربت Inno Setup
-.github/workflows/build.yml   البناء التلقائي وإصدار GitHub Releases
-scripts/publish-github.ps1    مساعد لرفع المستودع والإصدارات
-LICENSE.txt                   اتفاقية الترخيص
-```
-
-## الإصدارات والنشر على GitHub
-
-- كل دفعة إلى `main` تشغّل البناء والاختبار وتنتج نسخة قابلة للتنزيل كـ Artifact.
-- إنشاء وسم (Tag) بالشكل `v2.1.0` يُنشئ تلقائياً GitHub Release ويضمّن المثبّت والنسخة المحمولة.
-
-```powershell
-git tag v2.1.0
-git push origin main --tags
-```
-
-أو باستخدام السكربت المساعد (يتطلب GitHub CLI): `powershell -ExecutionPolicy Bypass -File .\scripts\publish-github.ps1`.
-
-## اختصارات لوحة المفاتيح
-
+### اختصارات لوحة المفاتيح
 | الاختصار | الوظيفة |
 |---|---|
 | `Ctrl+N` | تنزيل جديد |
@@ -128,16 +90,115 @@ git push origin main --tags
 | `F1` | المساعدة |
 | `Esc` | الرجوع من الشاشات الفرعية |
 
-## حدود الاستخدام
-
-- لا يتجاوز البرنامج حماية DRM أو قيود الوصول.
-- يعتمد دعم المواقع على `yt-dlp`؛ بعض المواقع قد تتغير طريقة عملها وتحتاج تحديث المحرك.
-- استخدم البرنامج مع المحتوى الذي تملك حق تنزيله فقط.
-
-## التواصل
-
-- **فادي شحاته (Fady Shehata)**
+### التواصل مع المطور
+- **فادي شحاته (Fady Shehata)** — مدرّب ومطور برمجيات ومواقع ومهتم بأدوات المكفوفين.
 - فيسبوك: <https://fb.com/fady.shehata.eg>
 - تليجرام: <https://t.me/fady_shehata>
 - المدونة: <https://eng-fadyshehata.blogspot.com/>
 - GitHub: <https://github.com/fady-shehata0>
+- يوتيوب: <https://www.youtube.com/@eng-fadyshehata>
+
+---
+
+## English
+
+### Overview
+**Easy Download** is a lightweight, professional Windows desktop application for downloading video and audio from **YouTube**, **SoundCloud** and **1000+ sites** through the bundled `yt-dlp` engine, plus full support for direct HTTP/HTTPS links. It is built with **C# 12**, **WPF** and **.NET 8**, and ships as a self-contained single-file executable with a bilingual Inno Setup installer.
+
+### Highlights
+- **Formats:** MP4 (best, 1080p, 720p, 480p, 360p), MP3 high quality, M4A, WAV, original audio.
+- **Bundled tools:** `yt-dlp.exe` and `ffmpeg.exe` are shipped beside the app — no extra downloads for end users.
+- **Reliable downloads:** queue, pause/resume/cancel/retry, HTTP Range resume for direct links, download list side panel.
+- **Accessibility-first:** automatic UIA live-region announcements for start, stage changes, pause, resume, completion (with save folder), failure and cancellation — no focus change required. `F9` reads the current status at any time, and every list row exposes a complete spoken summary.
+- **Customizable:** Arabic/English UI with RTL/LTR, light/dark themes, zoom 70–200%, F11 fullscreen, drag & drop.
+- **GitHub updates:** built-in GitHub Releases update check with automatic startup check (optional), manual check, installer download with progress, and release/repository links.
+- **Installer:** bilingual wizard, license page, desktop and Start-menu shortcuts, clean uninstaller.
+
+### Architecture
+| Layer | Implementation |
+|---|---|
+| UI | WPF (XAML), custom `LiveTextBlock` live region, dynamic resource theming |
+| Download engine | `yt-dlp.exe` + `ffmpeg.exe` (media sites), `HttpClient` (direct links) |
+| Updates | GitHub Releases REST API (`UpdateService`) |
+| Persistence | JSON settings/history under `%AppData%\EasyDownload` |
+| Packaging | .NET 8 self-contained single-file publish + Inno Setup |
+
+More details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Build from source
+Requirements: Windows 10/11 x64, [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0), [Inno Setup 6](https://jrsoftware.org/isinfo.php) (for the installer).
+
+```powershell
+# Portable build + download/verify helper tools + installer
+powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1
+
+# Portable build only (no installer)
+powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1 -SkipInstaller
+
+# Run directly from source
+dotnet run --project EasyDownload\EasyDownload.csproj
+```
+
+Outputs:
+- `dist-csharp\EasyDownload.exe` — self-contained portable executable
+- `dist-csharp\yt-dlp.exe`, `dist-csharp\ffmpeg.exe`
+- `installer-output\EasyDownload-Setup-2.1.0.exe`
+
+### Project structure
+```
+EasyDownload/                     WPF application (.NET 8)
+  App.xaml(.cs)                   Styles, themes and dynamic resources
+  MainWindow.xaml(.cs)            Main window, download list, live announcements
+  Controls/LiveTextBlock.cs       Reliable UIA live region control
+  Models/                         DownloadJob, HistoryEntry
+  Services/
+    AppInfo.cs                    Version, GitHub and developer links
+    DownloadService.cs            yt-dlp and direct HTTP download pipeline
+    UpdateService.cs              GitHub update check and installer download
+    Localization.cs               Arabic/English strings + license text
+    ThemeService.cs               Light/dark theme brushes
+    Tools.cs                      Locates yt-dlp and ffmpeg
+  Views/                          Settings, Help/About, History windows
+build-csharp.ps1                  Publish + helper tools + Inno Setup build
+installer.iss                     Inno Setup script
+.github/workflows/build.yml      CI build + automatic GitHub Release on tags
+scripts/publish-github.ps1        Helper to create repo, push and publish release
+docs/                             Architecture and screenshots
+```
+
+### Releases & CI
+- Every push to `main` builds the app and installer in GitHub Actions and uploads artifacts.
+- Pushing a tag like `v2.1.0` automatically creates a GitHub Release with the installer and portable package attached.
+
+```powershell
+git tag v2.1.0
+git push origin main --tags
+```
+
+Or use the helper (requires GitHub CLI and `gh auth login`):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\publish-github.ps1 -CreateRelease
+```
+
+### Usage notes
+- The app does not bypass DRM or access restrictions.
+- Site support depends on `yt-dlp`; some sites may change and require an updated engine.
+- Download only content you have the right to download.
+
+### License
+See [LICENSE.txt](LICENSE.txt). Bundled `yt-dlp` (Unlicense) and `FFmpeg` (GPL/LGPL depending on build) remain under their respective licenses.
+
+---
+
+## 👨‍💻 المطور | Author
+
+**فادي شحاته — Fady Shehata**
+Trainer · Software & Web Developer · Accessibility & AI enthusiast
+
+[![Facebook](https://img.shields.io/badge/Facebook-fady.shehata.eg-1877F2?logo=facebook&logoColor=white)](https://fb.com/fady.shehata.eg)
+[![Telegram](https://img.shields.io/badge/Telegram-fady_shehata-26A5E4?logo=telegram&logoColor=white)](https://t.me/fady_shehata)
+[![GitHub](https://img.shields.io/badge/GitHub-fady--shehata0-181717?logo=github&logoColor=white)](https://github.com/fady-shehata0)
+[![Blog](https://img.shields.io/badge/Blog-eng--fadyshehata.blogspot.com-FF5722?logo=blogger&logoColor=white)](https://eng-fadyshehata.blogspot.com/)
+[![YouTube](https://img.shields.io/badge/YouTube-Fady%20Shehata%20Tech-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@eng-fadyshehata)
+
+<p align="center"><sub>© 2026 فادي شحاته — Fady Shehata. All rights reserved.</sub></p>
