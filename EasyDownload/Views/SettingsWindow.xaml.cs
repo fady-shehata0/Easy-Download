@@ -123,9 +123,9 @@ public partial class SettingsWindow : Window
         {
             if (IsLoaded) EngineStatusText.Announce(L["EngineChecksumMissing"]);
         }
-        catch
+        catch (Exception ex)
         {
-            if (IsLoaded) EngineStatusText.Announce(L["EngineUpdateFailed"]);
+            if (IsLoaded) EngineStatusText.Announce(GetEngineFailureMessage(ex, update: true));
         }
         finally
         {
@@ -151,9 +151,9 @@ public partial class SettingsWindow : Window
         {
             if (IsLoaded) EngineStatusText.Announce(L["EngineCanceled"]);
         }
-        catch
+        catch (Exception ex)
         {
-            if (IsLoaded) EngineStatusText.Announce(L["EngineRestoreFailed"]);
+            if (IsLoaded) EngineStatusText.Announce(GetEngineFailureMessage(ex, update: false));
         }
         finally
         {
@@ -164,6 +164,15 @@ public partial class SettingsWindow : Window
     private void EngineCancel_Click(object sender, RoutedEventArgs e)
     {
         try { _engineCts?.Cancel(); } catch { }
+    }
+
+    private string GetEngineFailureMessage(Exception ex, bool update)
+    {
+        if (ex is UnauthorizedAccessException)
+            return L["EnginePermissionDenied"];
+        if (ex is IOException)
+            return L["EngineDiskError"];
+        return update ? L["EngineUpdateFailed"] : L["EngineRestoreFailed"];
     }
 
     private async Task WaitForDownloadsAsync(CancellationToken ct)

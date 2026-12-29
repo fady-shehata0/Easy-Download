@@ -25,10 +25,9 @@ public static class Tools
 
     private static IEnumerable<string> CandidateDirectories()
     {
-        yield return AppContext.BaseDirectory;
-
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         yield return Path.Combine(local, "EasyDownload", "tools");
+        yield return AppContext.BaseDirectory;
         // Legacy folder from older versions.
         yield return Path.Combine(local, "SimpleDownloader", "tools");
 

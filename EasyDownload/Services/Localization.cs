@@ -178,6 +178,8 @@ public sealed class AppLocalization : INotifyPropertyChanged
         "EngineHashMismatch" => IsArabic ? "فشل التحقق من SHA256 لمحرك التنزيل. المتوقع: {0}، الفعلي: {1}. تم حذف الملف الجديد ولم تمس المحرك الحالي." : "The download engine SHA-256 verification failed. Expected: {0}, actual: {1}. The new file was deleted and the active engine was untouched.",
         "EngineChecksumMissing" => IsArabic ? "ملف SHA2-256SUMS غير متاح أو لا يحتوي على هاش yt-dlp.exe. لم يتم استبدال المحرك." : "SHA2-256SUMS is unavailable or does not contain the yt-dlp.exe hash. The engine was not replaced.",
         "EngineUpdateFailed" => IsArabic ? "تعذر تحديث محرك التنزيل. لم يتم استبدال المحرك." : "Could not update the download engine. The engine was not replaced.",
+        "EnginePermissionDenied" => IsArabic ? "تم رفض الوصول إلى مجلد محرك التنزيل. شغّل البرنامج بحساب يملك صلاحية الكتابة أو تحقق من صلاحيات مجلد LOCALAPPDATA، ثم أعد المحاولة." : "Access to the download engine folder was denied. Run the app under an account with write permission or check LOCALAPPDATA folder permissions, then retry.",
+        "EngineDiskError" => IsArabic ? "تعذر حفظ محرك التنزيل بسبب خطأ في القرص أو مساحة غير كافية. حرّر مساحة على القرص وتحقق من صحة المجلد، ثم أعد المحاولة." : "The download engine could not be saved because of a disk error or insufficient space. Free disk space and check the folder, then retry.",
         "EngineCanceled" => IsArabic ? "تم إلغاء تحديث المحرك." : "Engine update canceled.",
         "EngineRestoring" => IsArabic ? "جاري استعادة الإصدار السابق..." : "Restoring the previous version...",
         "EngineRestored" => IsArabic ? "تمت استعادة الإصدار السابق للمحرك." : "The previous engine version was restored.",

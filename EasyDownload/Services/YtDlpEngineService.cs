@@ -41,7 +41,9 @@ public sealed class YtDlpEngineService
     }
 
     public static string GetTargetPath()
-        => Tools.FindYtDlp() ?? Path.Combine(AppContext.BaseDirectory, "yt-dlp.exe");
+        => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "EasyDownload", "tools", "yt-dlp.exe");
 
     public static string GetBackupPath(string targetPath) => targetPath + ".previous";
 
