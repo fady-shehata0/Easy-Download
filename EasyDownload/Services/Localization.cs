@@ -188,6 +188,8 @@ public sealed class AppLocalization : INotifyPropertyChanged
         "SettingsAutoStart" => IsArabic ? "بدء التنزيل تلقائياً عند الإضافة" : "Start download automatically when added",
         "SettingsKeepHistory" => IsArabic ? "حفظ سجل التنزيلات" : "Keep download history",
         "SettingsCheckUpdates" => IsArabic ? "التحقق تلقائياً من التحديثات عند تشغيل البرنامج" : "Check for updates automatically when the app starts",
+        "SettingsClipboardLinkCapture" => IsArabic ? "عرض اقتراح استخدام رابط من الحافظة" : "Offer to use a URL from the clipboard",
+        "ClipboardLinkPlaced" => IsArabic ? "تم وضع الرابط في حقل الرابط." : "The link was placed in the URL field.",
         "CheckNow" => IsArabic ? "التحقق من التحديثات الآن" : "Check for updates now",
         "UpdateIdle" => IsArabic ? "لم يتم التحقق من التحديثات بعد." : "Not checked for updates yet.",
         "CheckingUpdates" => IsArabic ? "جاري التحقق من التحديثات..." : "Checking for updates...",

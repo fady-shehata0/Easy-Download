@@ -39,10 +39,11 @@ public partial class SettingsWindow : Window
     public bool AutoStart { get; private set; }
     public bool KeepHistory { get; private set; }
     public bool CheckUpdates { get; private set; }
+    public bool ClipboardLinkCapture { get; private set; }
     public bool DarkTheme { get; private set; }
     public string FormatKey { get; private set; }
 
-    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates,
+    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
         Func<bool>? downloadActive = null)
     {
         InitializeComponent();
@@ -58,6 +59,7 @@ public partial class SettingsWindow : Window
         AutoStart = autoStart;
         KeepHistory = keepHistory;
         CheckUpdates = checkUpdates;
+        ClipboardLinkCapture = clipboardLinkCapture;
         FormatKey = formatKey;
         DarkTheme = darkTheme;
         _downloadActive = downloadActive;
@@ -69,6 +71,7 @@ public partial class SettingsWindow : Window
         AutoStartCheck.IsChecked = autoStart;
         KeepHistoryCheck.IsChecked = keepHistory;
         CheckUpdatesCheck.IsChecked = checkUpdates;
+        ClipboardLinkCaptureCheck.IsChecked = clipboardLinkCapture;
         ThemeCheck.IsChecked = darkTheme;
         SelectFormat(formatKey);
 
@@ -235,6 +238,7 @@ public partial class SettingsWindow : Window
         LanguageLabel.Text = L["SettingsLanguage"];
         FormatLabel.Text = L["SettingsFormat"];
         ThemeCheck.Content = L["SettingsTheme"];
+        ClipboardLinkCaptureCheck.Content = L["SettingsClipboardLinkCapture"];
         SectionFilesTitle.Text = L["SectionFiles"];
         FolderLabel.Text = L["SettingsFolder"];
         BrowseButton.Content = L["Browse"];
@@ -296,6 +300,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(AutoStartCheck, L["SettingsAutoStart"]);
         AutomationProperties.SetName(KeepHistoryCheck, L["SettingsKeepHistory"]);
         AutomationProperties.SetName(CheckUpdatesCheck, L["SettingsCheckUpdates"]);
+        AutomationProperties.SetName(ClipboardLinkCaptureCheck, L["SettingsClipboardLinkCapture"]);
         AutomationProperties.SetName(CheckUpdatesButton, L["CheckNow"]);
         AutomationProperties.SetName(DownloadUpdateButton, L["DownloadUpdate"]);
         AutomationProperties.SetName(OpenReleasesButton, L["OpenReleases"]);
@@ -520,6 +525,7 @@ public partial class SettingsWindow : Window
         AutoStart = AutoStartCheck.IsChecked == true;
         KeepHistory = KeepHistoryCheck.IsChecked == true;
         CheckUpdates = CheckUpdatesCheck.IsChecked == true;
+        ClipboardLinkCapture = ClipboardLinkCaptureCheck.IsChecked == true;
         DarkTheme = ThemeCheck.IsChecked == true;
         FormatKey = (FormatCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "best";
         DialogResult = true;

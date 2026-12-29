@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private bool _autoStart = true;
     private bool _keepHistory = true;
     private bool _checkUpdates = true;
+    private bool _clipboardLinkCapture = true;
     private bool _isListOpen;
     private bool _suppressSelection;
     private bool _isUpdatingFormat;
@@ -70,6 +71,9 @@ public partial class MainWindow : Window
     private PlaylistMetadata? _playlistMetadata;
     private string _playlistUrl = "";
     private bool _isPreparingPlaylist;
+    private string _clipboardOfferUrl = "";
+    private readonly HashSet<string> _clipboardUrlsAsked = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _clipboardHandledUrls = new(StringComparer.Ordinal);
 
     public ObservableCollection<DownloadJob> Jobs => _jobs;
 
@@ -96,8 +100,73 @@ public partial class MainWindow : Window
         RefreshGlobalStatus(announce: false);
         UpdateMenuStatusName();
         Announce(L["Ready"]);
+        TryOfferClipboardLink();
         if (_checkUpdates)
             _ = RunStartupUpdateCheckAsync();
+    }
+
+    private void Window_Activated(object sender, EventArgs e)
+    {
+        if (IsLoaded) TryOfferClipboardLink();
+    }
+
+    private void Window_Deactivated(object sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
+        IgnoreClipboardOffer();
+    }
+
+    private void TryOfferClipboardLink()
+    {
+        if (!_clipboardLinkCapture || !IsLoaded || ClipboardBanner.Visibility == Visibility.Visible) return;
+        string? text;
+        try
+        {
+            if (!Clipboard.ContainsText()) return;
+            text = Clipboard.GetText()?.Trim();
+        }
+        catch
+        {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(text) ||
+            !Uri.TryCreate(text, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+        if (_clipboardHandledUrls.Contains(text) || _clipboardUrlsAsked.Contains(text)) return;
+
+        _clipboardOfferUrl = text;
+        _clipboardUrlsAsked.Add(text);
+        ClipboardBanner.Visibility = Visibility.Visible;
+        ClipboardBannerText.Text = "يوجد رابط في الحافظة";
+        UseClipboardLinkButton.Content = "استخدام الرابط";
+        AutomationProperties.SetName(ClipboardBannerText, "يوجد رابط في الحافظة");
+        AutomationProperties.SetName(UseClipboardLinkButton, "استخدام الرابط");
+        StatusText.Announce("يوجد رابط في الحافظة");
+    }
+
+    private void UseClipboardLinkButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
+        var url = _clipboardOfferUrl;
+        _clipboardHandledUrls.Add(url);
+        _clipboardOfferUrl = "";
+        ClipboardBanner.Visibility = Visibility.Collapsed;
+        ShowHome(focusUrl: false);
+        UrlTextBox.Text = url;
+        UrlTextBox.Focus();
+        UrlTextBox.CaretIndex = UrlTextBox.Text.Length;
+        StatusText.Announce(L["ClipboardLinkPlaced"]);
+        SaveSettings();
+    }
+
+    private void IgnoreClipboardOffer()
+    {
+        if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
+        _clipboardHandledUrls.Add(_clipboardOfferUrl);
+        _clipboardOfferUrl = "";
+        ClipboardBanner.Visibility = Visibility.Collapsed;
+        SaveSettings();
     }
 
     // ---------------------------------------------------------------------
@@ -959,7 +1028,7 @@ public partial class MainWindow : Window
     private void OpenSettings()
     {
         EnsureDownloadFolder();
-        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates,
+        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates, _clipboardLinkCapture,
             () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused)) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
@@ -968,6 +1037,7 @@ public partial class MainWindow : Window
             _keepHistory = dlg.KeepHistory;
             _formatKey = dlg.FormatKey;
             _checkUpdates = dlg.CheckUpdates;
+            _clipboardLinkCapture = dlg.ClipboardLinkCapture;
             if (_isDarkTheme != dlg.DarkTheme)
             {
                 _isDarkTheme = dlg.DarkTheme;
@@ -1362,6 +1432,8 @@ public partial class MainWindow : Window
             }
             foreach (var job in active) _service.Cancel(job);
         }
+        if (!string.IsNullOrWhiteSpace(_clipboardOfferUrl))
+            IgnoreClipboardOffer();
         SaveSettings();
         base.OnClosing(e);
     }
@@ -1404,10 +1476,14 @@ public partial class MainWindow : Window
                     _autoStart = s.AutoStart ?? true;
                     _keepHistory = s.KeepHistory ?? true;
                     _checkUpdates = s.CheckUpdates ?? true;
+                    _clipboardLinkCapture = s.ClipboardLinkCapture ?? true;
                     _isDarkTheme = s.DarkTheme ?? false;
                     if (!string.IsNullOrWhiteSpace(s.Format) && FormatOptions.Any(o => o.Key == s.Format))
                         _formatKey = s.Format;
                     if (s.Zoom is double z) _zoom = Math.Clamp(z, MinZoom, MaxZoom);
+                    if (s.ClipboardHandledUrls != null)
+                        foreach (var url in s.ClipboardHandledUrls)
+                            if (!string.IsNullOrWhiteSpace(url)) _clipboardHandledUrls.Add(url);
                 }
             }
         }
@@ -1428,9 +1504,11 @@ public partial class MainWindow : Window
                 AutoStart = _autoStart,
                 KeepHistory = _keepHistory,
                 CheckUpdates = _checkUpdates,
+                ClipboardLinkCapture = _clipboardLinkCapture,
                 Format = _formatKey,
                 Zoom = _zoom,
-                DarkTheme = _isDarkTheme
+                DarkTheme = _isDarkTheme,
+                ClipboardHandledUrls = _clipboardHandledUrls.ToList()
             };
             File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -1482,8 +1560,10 @@ public partial class MainWindow : Window
         public bool? AutoStart { get; set; }
         public bool? KeepHistory { get; set; }
         public bool? CheckUpdates { get; set; }
+        public bool? ClipboardLinkCapture { get; set; }
         public string? Format { get; set; }
         public double? Zoom { get; set; }
         public bool? DarkTheme { get; set; }
+        public List<string>? ClipboardHandledUrls { get; set; }
     }
 }
