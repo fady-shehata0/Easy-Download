@@ -40,7 +40,7 @@ jobs:
 
       - name: Restore
         shell: pwsh
-        run: dotnet restore
+        run: dotnet restore EasyDownload.Tests\EasyDownload.Tests.csproj
 
       - name: Verify formatting
         shell: pwsh
