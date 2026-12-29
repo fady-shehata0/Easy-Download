@@ -44,6 +44,28 @@ public sealed class DownloadServiceTests
         Assert.Contains("ba[ext=m4a]/ba/b", args);
     }
 
+    [Fact]
+    public void BuildYtDlpArguments_SelectedPlaylistItems_UsesYesPlaylistAndItems()
+    {
+        var args = DownloadService.BuildYtDlpArguments("best", Ffmpeg, Url, Folder, "missing", "3,5", true);
+        Assert.Contains("--yes-playlist", args);
+        Assert.Contains("--playlist-items", args);
+        Assert.Contains("3,5", args);
+        Assert.DoesNotContain("--no-playlist", args);
+    }
+
+    [Fact]
+    public void ParsePlaylistMetadata_TenVideoPlaylist_ReturnsTenEntries()
+    {
+        var entries = string.Join(",", Enumerable.Range(1, 10).Select(i => $"{{\"id\":\"{i}\",\"title\":\"Video {i}\",\"duration\":60}}"));
+        var json = $"{{\"_type\":\"playlist\",\"playlist_title\":\"Test playlist\",\"entries\":[{entries}]}}";
+        var metadata = DownloadService.ParsePlaylistMetadata(json);
+        Assert.NotNull(metadata);
+        Assert.True(metadata.IsPlaylist);
+        Assert.Equal(10, metadata.VideoCount);
+        Assert.Equal("Video 3", metadata.Entries[2].Name);
+    }
+
     [Theory]
     [InlineData("ERROR: This video has been removed", "ErrorVideoDeleted")]
     [InlineData("ERROR: This video is private", "ErrorPrivate")]

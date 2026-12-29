@@ -24,6 +24,8 @@ public sealed class DownloadJob : INotifyPropertyChanged
     private string _formatLabel = "";
     private long _bytesReceived;
     private long _totalBytes;
+    private string _playlistItems = "";
+    private bool _playlistMode;
 
     public Guid Id { get; } = Guid.NewGuid();
     public string Url { get => _url; set => Set(ref _url, value); }
@@ -43,6 +45,8 @@ public sealed class DownloadJob : INotifyPropertyChanged
     public string FormatLabel { get => _formatLabel; set => Set(ref _formatLabel, value); }
     public long BytesReceived { get => _bytesReceived; set => Set(ref _bytesReceived, value); }
     public long TotalBytes { get => _totalBytes; set => Set(ref _totalBytes, value); }
+    public string PlaylistItems { get => _playlistItems; set => Set(ref _playlistItems, value); }
+    public bool PlaylistMode { get => _playlistMode; set => Set(ref _playlistMode, value); }
 
     public CancellationTokenSource? Cts { get; set; }
     public bool PauseRequested { get; set; }

@@ -206,6 +206,7 @@
                                                        FlowDirection="LeftToRight" TextAlignment="Right"/>
                                         </StackPanel>
                                     </Border>
+
                                     <Border Style="{StaticResource MetricBox}" Margin="4">
                                         <StackPanel>
                                             <TextBlock x:Name="RemainingLabel" Style="{StaticResource MetricLabel}"/>
@@ -213,6 +214,7 @@
                                                        FlowDirection="LeftToRight" TextAlignment="Right"/>
                                         </StackPanel>
                                     </Border>
+
                                     <Border Style="{StaticResource MetricBox}" Margin="4">
                                         <StackPanel>
                                             <TextBlock x:Name="SpeedLabel" Style="{StaticResource MetricLabel}"/>
@@ -246,6 +248,52 @@
                                     <Button x:Name="BackHomeButton" Style="{StaticResource SecondaryButton}" Click="BackHome_Click" MinWidth="130" Margin="4"/>
                                 </StackPanel>
                             </Grid>
+                        </Border>
+
+                        <!-- Playlist selection -->
+                        <Border x:Name="PlaylistView" Style="{StaticResource Card}" Visibility="Collapsed"
+                                VerticalAlignment="Top" HorizontalAlignment="Stretch" MaxWidth="900">
+                            <StackPanel>
+                                <TextBlock x:Name="PlaylistTitle" FontSize="21" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="PlaylistCount" Style="{StaticResource MutedText}" Margin="0,4,0,10"/>
+                                <TextBlock x:Name="PlaylistHint" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
+                                <ListBox x:Name="PlaylistListBox" Height="330" SelectionMode="Extended"
+                                         PreviewKeyDown="PlaylistListBox_PreviewKeyDown"
+                                         SelectionChanged="PlaylistListBox_SelectionChanged"
+                                         KeyboardNavigation.DirectionalNavigation="Contained"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox IsChecked="{Binding IsSelected}" Focusable="False" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}"
+                                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding DurationText}" Foreground="{DynamicResource MutedBrush}"
+                                                           Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="SelectAllButton" Style="{StaticResource SecondaryButton}"
+                                            Click="SelectAllButton_Click" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="RangeFromLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBox x:Name="RangeFromText" Width="55" MinHeight="34" VerticalContentAlignment="Center"/>
+                                    <TextBlock x:Name="RangeToLabel" VerticalAlignment="Center" Margin="8,4,4,0"/>
+                                    <TextBox x:Name="RangeToText" Width="55" MinHeight="34" VerticalContentAlignment="Center"/>
+                                    <Button x:Name="RangeButton" Style="{StaticResource SecondaryButton}"
+                                            Click="RangeButton_Click" Margin="8,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SelectedCountText" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="DownloadSelectedButton" Click="DownloadSelectedButton_Click" Margin="0,0,8,0"/>
+                                    <Button x:Name="EntirePlaylistButton" Style="{StaticResource DangerButton}"
+                                            Click="EntirePlaylistButton_Click" Margin="0,0,8,0"/>
+                                    <Button x:Name="PlaylistBackButton" Style="{StaticResource SecondaryButton}"
+                                            Click="PlaylistBackButton_Click"/>
+                                </StackPanel>
+                            </StackPanel>
                         </Border>
                     </Grid>
                 </Grid>

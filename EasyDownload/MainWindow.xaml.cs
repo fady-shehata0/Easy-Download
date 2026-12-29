@@ -67,6 +67,9 @@ public partial class MainWindow : Window
     private double _zoom = 1.0;
     private string _formatKey = "best";
     private string _downloadFolder = "";
+    private PlaylistMetadata? _playlistMetadata;
+    private string _playlistUrl = "";
+    private bool _isPreparingPlaylist;
 
     public ObservableCollection<DownloadJob> Jobs => _jobs;
 
@@ -147,6 +150,21 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(FormatCombo, L["FormatLabel"]);
         RebuildFormatCombo();
         UpdateStartButton();
+        PlaylistTitle.Text = L["PlaylistSelectionTitle"];
+        PlaylistHint.Text = L["PlaylistSelectionHint"];
+        SelectAllButton.Content = L["SelectAll"];
+        RangeFromLabel.Text = L["RangeFrom"];
+        RangeToLabel.Text = L["RangeTo"];
+        RangeButton.Content = L["ApplyRange"];
+        DownloadSelectedButton.Content = L["DownloadSelected"];
+        EntirePlaylistButton.Content = L["DownloadEntirePlaylist"];
+        PlaylistBackButton.Content = L["BackToHome"];
+        AutomationProperties.SetName(SelectAllButton, L["SelectAll"]);
+        AutomationProperties.SetName(RangeButton, L["ApplyRange"]);
+        AutomationProperties.SetName(DownloadSelectedButton, L["DownloadSelected"]);
+        AutomationProperties.SetName(EntirePlaylistButton, L["DownloadEntirePlaylist"]);
+        AutomationProperties.SetName(PlaylistBackButton, L["BackToHome"]);
+        AutomationProperties.SetName(PlaylistListBox, L["PlaylistSelectionTitle"]);
 
         // Download view
         StatusLabel.Text = L["StatusLabel"];
@@ -238,7 +256,7 @@ public partial class MainWindow : Window
     {
         var hasText = !string.IsNullOrWhiteSpace(UrlTextBox.Text);
         StartButton.Content = hasText ? L["StartDownload"] : L["AddToList"];
-        StartButton.IsEnabled = hasText;
+        StartButton.IsEnabled = hasText && !_isPreparingPlaylist;
         AutomationProperties.SetName(StartButton, hasText ? L["StartDownload"] : L["AddToList"]);
     }
 
@@ -255,6 +273,7 @@ public partial class MainWindow : Window
     {
         HomeView.Visibility = Visibility.Visible;
         DownloadView.Visibility = Visibility.Collapsed;
+        PlaylistView.Visibility = Visibility.Collapsed;
         if (focusUrl) UrlTextBox.Focus();
     }
 
@@ -264,6 +283,7 @@ public partial class MainWindow : Window
         DownloadView.DataContext = job;
         HomeView.Visibility = Visibility.Collapsed;
         DownloadView.Visibility = Visibility.Visible;
+        PlaylistView.Visibility = Visibility.Collapsed;
         UpdateDownloadActions();
         if (focusAction)
         {
@@ -346,18 +366,18 @@ public partial class MainWindow : Window
 
     private void UrlTextBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateStartButton();
 
-    private void UrlTextBox_KeyDown(object sender, KeyEventArgs e)
+    private async void UrlTextBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            StartDownloadFromInput();
+            await StartDownloadFromInput();
         }
     }
 
-    private void StartButton_Click(object sender, RoutedEventArgs e) => StartDownloadFromInput();
+    private async void StartButton_Click(object sender, RoutedEventArgs e) => await StartDownloadFromInput();
 
-    private void StartDownloadFromInput()
+    private async Task StartDownloadFromInput()
     {
         var url = UrlTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(url))
@@ -384,11 +404,37 @@ public partial class MainWindow : Window
         }
 
         EnsureDownloadFolder();
+        _isPreparingPlaylist = true;
+        UpdateStartButton();
+        Announce(L["FetchingPlaylist"]);
+        PlaylistMetadata? metadata = null;
+        if (!DownloadService.IsKnownDirectExtension(uri))
+            metadata = await _service.FetchPlaylistMetadataAsync(uri.AbsoluteUri);
+        _isPreparingPlaylist = false;
+        UpdateStartButton();
+        if (metadata?.IsPlaylist == true && metadata.VideoCount > 1)
+        {
+            UrlTextBox.Clear();
+            ShowPlaylistSelection(uri.AbsoluteUri, metadata);
+            return;
+        }
+        if (metadata == null && UriHasPlaylistHint(uri))
+            Announce(L["PlaylistMetadataFailed"]);
+        AddDownloadJob(uri, playlistMode: false);
+    }
 
+    private bool UriHasPlaylistHint(Uri uri)
+        => uri.Query.Contains("list=", StringComparison.OrdinalIgnoreCase) ||
+           uri.AbsolutePath.Contains("playlist", StringComparison.OrdinalIgnoreCase) ||
+           uri.AbsolutePath.Contains("/set/", StringComparison.OrdinalIgnoreCase) ||
+           uri.AbsolutePath.Contains("/album/", StringComparison.OrdinalIgnoreCase);
+
+    private void AddDownloadJob(Uri uri, bool playlistMode, string playlistItems = "", string? name = null)
+    {
         var job = new DownloadJob
         {
             Url = uri.AbsoluteUri,
-            Name = uri.Host,
+            Name = name ?? uri.Host,
             OutputFolder = _downloadFolder,
             State = JobState.Queued,
             Status = L["StatusQueued"],
@@ -398,28 +444,148 @@ public partial class MainWindow : Window
             SpeedText = "",
             Progress = 0,
             FormatKey = _formatKey,
-            FormatLabel = L[FormatLocKey(_formatKey)]
+            FormatLabel = L[FormatLocKey(_formatKey)],
+            PlaylistMode = playlistMode,
+            PlaylistItems = playlistItems
         };
         _jobs.Add(job);
         _nextMilestone[job.Id] = 10;
         _lastJobState[job.Id] = JobState.Queued;
-
         _suppressSelection = true;
         JobsListBox.SelectedItem = job;
         _suppressSelection = false;
-
         UrlTextBox.Clear();
         ShowDownload(job, focusAction: true);
         _isListOpen = true;
         UpdateTopBar();
         AppendLog(L["Added"] + " " + job.Url);
         StatusText.Announce(L["Added"]);
-
-        if (_autoStart)
-            _ = ProcessQueueAsync();
-        else
-            UpdateDownloadActions();
+        if (_autoStart) _ = ProcessQueueAsync();
+        else UpdateDownloadActions();
     }
+
+    private void ShowPlaylistSelection(string url, PlaylistMetadata metadata)
+    {
+        _playlistUrl = url;
+        _playlistMetadata = metadata;
+        HomeView.Visibility = Visibility.Collapsed;
+        DownloadView.Visibility = Visibility.Collapsed;
+        PlaylistView.Visibility = Visibility.Visible;
+        PlaylistTitle.Text = metadata.Name;
+        PlaylistCount.Text = L.Format("PlaylistVideoCount", metadata.VideoCount);
+        PlaylistListBox.ItemsSource = metadata.Entries;
+        RangeFromText.Clear();
+        RangeToText.Clear();
+        foreach (var entry in metadata.Entries) entry.IsSelected = false;
+        PlaylistListBox.SelectedItems.Clear();
+        UpdatePlaylistSelection();
+        PlaylistListBox.UpdateLayout();
+        ApplyPlaylistAutomationNames();
+        PlaylistListBox.Focus();
+        Announce(L.Format("PlaylistReadyAnnounce", metadata.Name, metadata.VideoCount));
+    }
+
+    private void ApplyPlaylistAutomationNames()
+    {
+        if (_playlistMetadata == null) return;
+        foreach (var entry in _playlistMetadata.Entries)
+        {
+            var item = PlaylistListBox.ItemContainerGenerator.ContainerFromItem(entry) as ListBoxItem;
+            if (item == null) continue;
+            AutomationProperties.SetName(item, L.Format("PlaylistItemAccessible", entry.Number,
+                _playlistMetadata.VideoCount, entry.Name, entry.DurationText));
+            AutomationProperties.SetItemStatus(item, entry.DurationText);
+        }
+    }
+
+    private void UpdatePlaylistSelection()
+    {
+        var count = _playlistMetadata?.Entries.Count(e => e.IsSelected) ?? 0;
+        SelectedCountText.Text = L.Format("PlaylistSelectedCount", count);
+        DownloadSelectedButton.IsEnabled = count > 0;
+        AutomationProperties.SetName(DownloadSelectedButton, L.Format("DownloadSelectedCount", count));
+    }
+
+    private void PlaylistListBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || PlaylistListBox.SelectedItem is not PlaylistEntry entry) return;
+        e.Handled = true;
+        entry.IsSelected = !entry.IsSelected;
+        if (entry.IsSelected) PlaylistListBox.SelectedItems.Add(entry);
+        else PlaylistListBox.SelectedItems.Remove(entry);
+        UpdatePlaylistSelection();
+        Announce(L.Format("PlaylistItemToggled", entry.Number, _playlistMetadata?.VideoCount ?? 0,
+            entry.Name, entry.DurationText, entry.IsSelected ? L["Selected"] : L["NotSelected"]));
+    }
+
+    private void PlaylistListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_playlistMetadata == null) return;
+        foreach (var entry in _playlistMetadata.Entries)
+            entry.IsSelected = PlaylistListBox.SelectedItems.Contains(entry);
+        UpdatePlaylistSelection();
+        ApplyPlaylistAutomationNames();
+        if (PlaylistListBox.SelectedItem is PlaylistEntry current)
+            Announce(L.Format("PlaylistItemAnnounce", current.Number, _playlistMetadata.VideoCount, current.Name, current.DurationText));
+    }
+
+    private void SelectAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMetadata == null) return;
+        PlaylistListBox.SelectedItems.Clear();
+        foreach (var entry in _playlistMetadata.Entries)
+        {
+            entry.IsSelected = true;
+            PlaylistListBox.SelectedItems.Add(entry);
+        }
+        UpdatePlaylistSelection();
+        Announce(L.Format("PlaylistAllSelected", _playlistMetadata.VideoCount));
+    }
+
+    private void RangeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMetadata == null) return;
+        if (!int.TryParse(RangeFromText.Text, out var from) || !int.TryParse(RangeToText.Text, out var to) ||
+            from < 1 || to < from || to > _playlistMetadata.VideoCount)
+        {
+            Announce(L["PlaylistRangeInvalid"]);
+            RangeFromText.Focus();
+            return;
+        }
+        foreach (var entry in _playlistMetadata.Entries.Where(x => x.Number >= from && x.Number <= to))
+        {
+            entry.IsSelected = true;
+            if (!PlaylistListBox.SelectedItems.Contains(entry)) PlaylistListBox.SelectedItems.Add(entry);
+        }
+        UpdatePlaylistSelection();
+        Announce(L.Format("PlaylistRangeSelected", from, to));
+    }
+
+    private void DownloadSelectedButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMetadata == null || !Uri.TryCreate(_playlistUrl, UriKind.Absolute, out var uri)) return;
+        var items = string.Join(",", _playlistMetadata.Entries.Where(x => x.IsSelected).Select(x => x.Number));
+        if (string.IsNullOrWhiteSpace(items)) return;
+        AddDownloadJob(uri, playlistMode: true, playlistItems: items, name: _playlistMetadata.Name);
+    }
+
+    private void EntirePlaylistButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playlistMetadata == null || !Uri.TryCreate(_playlistUrl, UriKind.Absolute, out var uri)) return;
+        var size = FormatEstimatedSize(_playlistMetadata.EstimatedSizeBytes);
+        var answer = MessageBox.Show(this, L.Format("ConfirmEntirePlaylist", _playlistMetadata.VideoCount, size),
+            L["DownloadEntirePlaylist"], MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.Yes)
+            AddDownloadJob(uri, playlistMode: true, name: _playlistMetadata.Name);
+    }
+
+    private static string FormatEstimatedSize(long bytes)
+    {
+        if (bytes <= 0) return "0 MB";
+        return $"{bytes / 1_000_000.0:0.0} MB";
+    }
+
+    private void PlaylistBackButton_Click(object sender, RoutedEventArgs e) => ShowHome();
 
     private async Task ProcessQueueAsync()
     {
@@ -932,6 +1098,12 @@ public partial class MainWindow : Window
                 return;
             }
             if (DownloadView.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                ShowHome();
+                return;
+            }
+            if (PlaylistView.Visibility == Visibility.Visible)
             {
                 e.Handled = true;
                 ShowHome();

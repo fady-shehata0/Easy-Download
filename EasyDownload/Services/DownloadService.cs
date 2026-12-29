@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.RegularExpressions;
 using EasyDownload.Models;
+using System.Text.Json;
 
 namespace EasyDownload.Services;
 
@@ -101,6 +102,86 @@ public sealed class DownloadService
         }
     }
 
+    public async Task<PlaylistMetadata?> FetchPlaylistMetadataAsync(string url, CancellationToken ct = default)
+    {
+        var ytDlp = Tools.FindYtDlp();
+        if (ytDlp == null) return null;
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ytDlp,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
+        foreach (var arg in new[] { "--ignore-config", "--no-warnings", "--flat-playlist", "--yes-playlist",
+                     "--dump-single-json", "--skip-download", "--", url })
+            startInfo.ArgumentList.Add(arg);
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+            var outputTask = process.StandardOutput.ReadToEndAsync(ct);
+            var errorTask = process.StandardError.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            var output = await outputTask;
+            await errorTask;
+            if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output)) return null;
+            return ParsePlaylistMetadata(output);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
+    }
+
+    public static PlaylistMetadata? ParsePlaylistMetadata(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var type = root.TryGetProperty("_type", out var typeElement) ? typeElement.GetString() : null;
+            var entries = root.TryGetProperty("entries", out var entriesElement) &&
+                          entriesElement.ValueKind == JsonValueKind.Array
+                ? entriesElement.EnumerateArray().ToList() : new List<JsonElement>();
+            var isPlaylist = type == "playlist" || entries.Count > 0;
+            var name = root.TryGetProperty("playlist_title", out var playlistTitle) ? playlistTitle.GetString()
+                : root.TryGetProperty("title", out var title) ? title.GetString() : null;
+            var result = new PlaylistMetadata { Name = name ?? "", IsPlaylist = isPlaylist };
+            var number = 1;
+            foreach (var entry in entries)
+            {
+                var entryName = entry.TryGetProperty("title", out var entryTitle) ? entryTitle.GetString() : null;
+                if (string.IsNullOrWhiteSpace(entryName)) entryName = entry.TryGetProperty("id", out var entryId) ? entryId.GetString() : null;
+                double? duration = entry.TryGetProperty("duration", out var durationElement) &&
+                                   durationElement.ValueKind == JsonValueKind.Number &&
+                                   durationElement.TryGetDouble(out var seconds) ? seconds : null;
+                result.Entries.Add(new PlaylistEntry
+                {
+                    Number = number++,
+                    Id = entry.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                    Name = entryName ?? "",
+                    DurationSeconds = duration
+                });
+            }
+            if (!isPlaylist && entries.Count == 0)
+            {
+                result.Entries.Add(new PlaylistEntry
+                {
+                    Number = 1,
+                    Id = root.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                    Name = name ?? "",
+                    DurationSeconds = root.TryGetProperty("duration", out var duration) && duration.ValueKind == JsonValueKind.Number &&
+                                      duration.TryGetDouble(out var seconds) ? seconds : null
+                });
+            }
+            return result;
+        }
+        catch { return null; }
+    }
+
     public void Pause(DownloadJob job)
     {
         if (job.State != JobState.Downloading && job.State != JobState.Resolving) return;
@@ -162,6 +243,9 @@ public sealed class DownloadService
         ".zip", ".rar", ".7z", ".exe", ".msi", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".apk",
         ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".iso", ".bin", ".txt", ".csv", ".json"
     };
+
+    public static bool IsKnownDirectExtension(Uri uri)
+        => KnownMediaExtensions.Contains(Path.GetExtension(uri.AbsolutePath).ToLowerInvariant());
 
     // ---------------------------------------------------------------------
     // Direct HTTP download (resumable, with Range support)
@@ -357,11 +441,12 @@ public sealed class DownloadService
     // yt-dlp engine (YouTube, SoundCloud, and other media sites)
     // ---------------------------------------------------------------------
 
-    public static IReadOnlyList<string> BuildYtDlpArguments(string format, string? ffmpegPath, string url, string folder, string missingFfmpegMessage)
+    public static IReadOnlyList<string> BuildYtDlpArguments(string format, string? ffmpegPath, string url, string folder, string missingFfmpegMessage,
+        string? playlistItems = null, bool playlistMode = false)
     {
         var args = new List<string>
         {
-            "--ignore-config", "--no-playlist", "--newline", "--no-colors", "--progress", "--continue",
+            "--ignore-config", "--newline", "--no-colors", "--progress", "--continue",
             "--windows-filenames", "--no-mtime", "--encoding", "utf-8", "--progress-template",
             "download:@@PROG@@%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
             "--paths", folder, "--output", "%(title).150B [%(id)s].%(ext)s"
@@ -396,6 +481,13 @@ public sealed class DownloadService
                     : "b[ext=mp4]/b" });
             }
         }
+        if (playlistMode)
+        {
+            args.Add("--yes-playlist");
+            if (!string.IsNullOrWhiteSpace(playlistItems))
+                args.AddRange(new[] { "--playlist-items", playlistItems });
+        }
+        else args.Add("--no-playlist");
         args.AddRange(new[] { "--", url });
         return args;
     }
@@ -420,7 +512,7 @@ public sealed class DownloadService
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
 
         var format = string.IsNullOrWhiteSpace(job.FormatKey) ? "best" : job.FormatKey;
-        foreach (var arg in BuildYtDlpArguments(format, ffmpeg, job.Url, folder, L["FormatRequiredFfmpeg"]))
+        foreach (var arg in BuildYtDlpArguments(format, ffmpeg, job.Url, folder, L["FormatRequiredFfmpeg"], job.PlaylistItems, job.PlaylistMode))
             startInfo.ArgumentList.Add(arg);
 
         var destinations = new List<string>();
