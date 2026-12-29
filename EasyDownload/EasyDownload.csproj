@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>EasyDownload</AssemblyName>
+    <RootNamespace>EasyDownload</RootNamespace>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>2.1.0</Version>
+    <FileVersion>2.1.0.0</FileVersion>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <Product>إيزي داونلود - التنزيل السهل</Product>
+    <Title>إيزي داونلود - التنزيل السهل</Title>
+    <Company>فادي شحاته (Fady Shehata)</Company>
+    <Authors>فادي شحاته (Fady Shehata)</Authors>
+    <Copyright>© 2026 فادي شحاته - Fady Shehata</Copyright>
+    <Description>إيزي داونلود - التنزيل السهل: برنامج تنزيل وسائط متعدد الصيغ (فيديو وصوت) يدعم العربية والإنجليزية وإمكانية الوصول</Description>
+    <RepositoryUrl>https://github.com/fady-shehata0/Easy-Download</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/fady-shehata0/Easy-Download</PackageProjectUrl>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\logo.png" />
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+</Project>

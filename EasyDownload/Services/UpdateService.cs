@@ -1,0 +1,178 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+
+namespace EasyDownload.Services;
+
+public sealed class UpdateInfo
+{
+    public bool UpdateAvailable { get; init; }
+    public string CurrentVersion { get; init; } = AppInfo.Version;
+    public string LatestVersion { get; init; } = "";
+    public string ReleaseUrl { get; init; } = AppInfo.ReleasesUrl;
+    public string ReleaseNotes { get; init; } = "";
+    public string? InstallerDownloadUrl { get; init; }
+    public string? Error { get; init; }
+    public bool HasError => !string.IsNullOrWhiteSpace(Error);
+}
+
+/// <summary>Checks GitHub Releases for a newer version and downloads the installer.</summary>
+public sealed class UpdateService
+{
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyDownload/" + AppInfo.Version + " (Windows)");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    public async Task<UpdateInfo> CheckAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await Http.GetAsync(AppInfo.LatestReleaseApi, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // No published release yet, or the repository is not public yet.
+                return new UpdateInfo
+                {
+                    CurrentVersion = AppInfo.Version,
+                    ReleaseUrl = AppInfo.ReleasesUrl,
+                    Error = "no-release"
+                };
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new UpdateInfo
+                {
+                    CurrentVersion = AppInfo.Version,
+                    ReleaseUrl = AppInfo.ReleasesUrl,
+                    Error = $"HTTP {(int)response.StatusCode}"
+                };
+            }
+
+            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            var tag = GetString(root, "tag_name");
+            var latest = NormalizeVersion(tag);
+            var releaseUrl = GetString(root, "html_url");
+            if (string.IsNullOrWhiteSpace(releaseUrl)) releaseUrl = AppInfo.ReleasesUrl;
+            var notes = GetString(root, "body");
+
+            string? installerUrl = null;
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                string? firstExe = null;
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    var name = GetString(asset, "name");
+                    var url = GetString(asset, "browser_download_url");
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                        name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        installerUrl = url;
+                        break;
+                    }
+                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && firstExe == null)
+                        firstExe = url;
+                }
+                installerUrl ??= firstExe;
+            }
+
+            var available = CompareVersions(latest, AppInfo.Version) > 0;
+            return new UpdateInfo
+            {
+                UpdateAvailable = available,
+                CurrentVersion = AppInfo.Version,
+                LatestVersion = string.IsNullOrWhiteSpace(latest) ? tag : latest,
+                ReleaseUrl = releaseUrl,
+                ReleaseNotes = notes ?? "",
+                InstallerDownloadUrl = installerUrl
+            };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new UpdateInfo
+            {
+                CurrentVersion = AppInfo.Version,
+                ReleaseUrl = AppInfo.ReleasesUrl,
+                Error = ex.Message
+            };
+        }
+    }
+
+    public async Task DownloadFileAsync(string url, string destinationPath, IProgress<(long Received, long? Total)>? progress, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        var tempPath = destinationPath + ".part";
+        try
+        {
+            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var total = response.Content.Headers.ContentLength;
+            await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            var buffer = new byte[81920];
+            long received = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+            {
+                await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                received += read;
+                progress?.Report((received, total));
+            }
+            target.Close();
+            if (File.Exists(destinationPath)) File.Delete(destinationPath);
+            File.Move(tempPath, destinationPath);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
+    }
+
+    private static string GetString(JsonElement element, string name)
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+
+    private static string NormalizeVersion(string tag)
+    {
+        var v = (tag ?? "").Trim();
+        if (v.StartsWith("v", StringComparison.OrdinalIgnoreCase)) v = v[1..];
+        var dash = v.IndexOfAny(new[] { '-', '+', ' ' });
+        if (dash > 0) v = v[..dash];
+        return v;
+    }
+
+    public static int CompareVersions(string? left, string? right)
+    {
+        var a = ParseVersion(left);
+        var b = ParseVersion(right);
+        if (a == null && b == null) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+        return a.CompareTo(b);
+    }
+
+    private static Version? ParseVersion(string? value)
+    {
+        var text = NormalizeVersion(value ?? "");
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (!Version.TryParse(text, out var v)) return null;
+        return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+    }
+}

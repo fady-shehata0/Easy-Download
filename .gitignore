@@ -1,0 +1,30 @@
+# Build outputs
+**/bin/
+**/obj/
+dist/
+dist-csharp/
+installer-output/
+release-assets/
+*.pdb
+*.log
+
+# IDE / user files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Local secrets
+.env
+*.pfx
+*.snk
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Test results
+TestResults/

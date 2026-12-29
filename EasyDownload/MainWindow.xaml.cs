@@ -1,0 +1,1303 @@
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using EasyDownload.Models;
+using EasyDownload.Services;
+using EasyDownload.Views;
+
+namespace EasyDownload;
+
+public partial class MainWindow : Window
+{
+    private readonly AppLocalization L = AppLocalization.Instance;
+    private readonly DownloadService _service = new();
+    private readonly UpdateService _updateService = new();
+    private readonly ObservableCollection<DownloadJob> _jobs = new();
+    private readonly List<HistoryEntry> _history = new();
+
+    // Coalesces high-frequency progress notifications before touching the UI / screen reader.
+    private readonly HashSet<DownloadJob> _dirtyJobs = new();
+    private bool _uiFlushScheduled;
+    private readonly Dictionary<Guid, JobState> _lastJobState = new();
+    private readonly Dictionary<Guid, string> _lastJobStatus = new();
+    private readonly Dictionary<Guid, int> _nextMilestone = new();
+    private DateTime _lastMilestoneAnnounce = DateTime.MinValue;
+    private string _menuStatusName = "";
+    private bool _updateCheckRunning;
+
+    private static readonly (string Key, string LocKey)[] FormatOptions =
+    {
+        ("best", "FormatBest"),
+        ("1080", "Format1080"),
+        ("720", "Format720"),
+        ("480", "Format480"),
+        ("360", "Format360"),
+        ("mp3", "FormatMp3"),
+        ("m4a", "FormatM4a"),
+        ("wav", "FormatWav"),
+        ("audio", "FormatAudioOriginal")
+    };
+
+    private const double MinZoom = 0.7;
+    private const double MaxZoom = 2.0;
+
+    private DownloadJob? _activeJob;
+    private DownloadJob? _selectedJob;
+    private bool _isBusy;
+    private bool _autoStart = true;
+    private bool _keepHistory = true;
+    private bool _checkUpdates = true;
+    private bool _isListOpen;
+    private bool _suppressSelection;
+    private bool _isUpdatingFormat;
+    private bool _isDarkTheme;
+    private bool _isFullScreen;
+    private WindowState _prevWindowState = WindowState.Normal;
+    private WindowStyle _prevWindowStyle = WindowStyle.SingleBorderWindow;
+    private ResizeMode _prevResizeMode = ResizeMode.CanResize;
+    private double _zoom = 1.0;
+    private string _formatKey = "best";
+    private string _downloadFolder = "";
+
+    public ObservableCollection<DownloadJob> Jobs => _jobs;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        // Keep the initial window inside the available work area on small screens.
+        var area = SystemParameters.WorkArea;
+        if (Height > area.Height - 20) Height = Math.Max(MinHeight, area.Height - 20);
+        if (Width > area.Width - 20) Width = Math.Max(MinWidth, area.Width - 20);
+        DataContext = this;
+        _service.Notification += OnNotification;
+        _service.JobChanged += OnJobChanged;
+    }
+
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        LoadSettings();
+        LoadHistory();
+        ThemeService.Apply(_isDarkTheme);
+        ApplyLanguage();
+        ApplyZoom(_zoom, announce: false);
+        ShowHome(focusUrl: true);
+        RefreshGlobalStatus(announce: false);
+        UpdateMenuStatusName();
+        Announce(L["Ready"]);
+        if (_checkUpdates)
+            _ = RunStartupUpdateCheckAsync();
+    }
+
+    // ---------------------------------------------------------------------
+    // Localization / UI state
+    // ---------------------------------------------------------------------
+
+    private void ApplyLanguage()
+    {
+        FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        Title = L["AppTitle"];
+
+        // Menu
+        MenuFile.Header = L["MenuFile"];
+        MenuNewDownload.Header = L["MenuNewDownload"];
+        MenuSettings.Header = L["MenuSettings"];
+        MenuExit.Header = L["MenuExit"];
+        MenuDownloads.Header = L["MenuDownloads"];
+        MenuStatus.Header = L["MenuStatus"];
+        MenuDownloadList.Header = L["MenuDownloadList"];
+        MenuHistory.Header = L["MenuHistory"];
+        MenuView.Header = L["MenuView"];
+        MenuZoomIn.Header = L["MenuZoomIn"];
+        MenuZoomOut.Header = L["MenuZoomOut"];
+        MenuZoomReset.Header = L["MenuZoomReset"];
+        MenuTheme.Header = L["MenuTheme"];
+        MenuFullscreen.Header = L["MenuFullscreen"];
+        MenuHelp.Header = L["MenuHelp"];
+        MenuHowTo.Header = L["MenuHowTo"];
+        MenuCheckUpdates.Header = L["MenuCheckUpdates"];
+        MenuGithub.Header = L["MenuGithub"];
+        MenuLicense.Header = L["MenuLicense"];
+        MenuAbout.Header = L["MenuAbout"];
+        AutomationProperties.SetName(MenuGithub, L["MenuGithub"] + " — " + AppInfo.GitHubUrl);
+
+        // Header
+        HeaderTitle.Text = L["AppShortName"];
+        HeaderTagline.Text = L["HeaderTagline"];
+        HeaderVersion.Text = L.Format("VersionBadge", L["Version"]);
+
+        // Home
+        HomeTitle.Text = L["HomeTitle"];
+        HomeSubtitle.Text = L["HomeSubtitle"];
+        UrlLabel.Text = L["UrlLabel"];
+        DropHint.Text = L["DropHint"];
+        DropOverlayText.Text = L["DropOverlay"];
+        FormatLabel.Text = L["FormatLabel"];
+        FormatNote.Text = L["FormatNote"];
+        AutomationProperties.SetName(UrlTextBox, L["UrlLabel"]);
+        AutomationProperties.SetHelpText(UrlTextBox, L["UrlPlaceholder"]);
+        AutomationProperties.SetName(FormatCombo, L["FormatLabel"]);
+        RebuildFormatCombo();
+        UpdateStartButton();
+
+        // Download view
+        StatusLabel.Text = L["StatusLabel"];
+        DownloadedLabel.Text = L["DownloadedLabel"];
+        RemainingLabel.Text = L["RemainingLabel"];
+        SpeedLabel.Text = L["SpeedLabel"];
+        ProgressLabel.Text = L["ProgressLabel"];
+        AutomationProperties.SetName(DownloadProgressBar, L["ProgressLabel"]);
+        PauseButton.Content = L["PauseDownload"];
+        CancelButton.Content = L["CancelDownload"];
+        BackHomeButton.Content = L["BackToHome"];
+        OpenFolderButton.Content = L["OpenFolder"];
+        AutomationProperties.SetName(PauseButton, L["PauseDownload"]);
+        AutomationProperties.SetName(ResumeButton, L["ResumeDownload"]);
+        AutomationProperties.SetName(CancelButton, L["CancelDownload"]);
+        AutomationProperties.SetName(BackHomeButton, L["BackToHome"]);
+        AutomationProperties.SetName(OpenFolderButton, L["OpenFolder"]);
+        UpdateDownloadActions();
+
+        // List panel
+        ListHeader.Text = L["ListHeader"];
+        ListHint.Text = L["ListArrowHint"];
+        ListCloseButton.Content = "✕";
+        AutomationProperties.SetName(ListCloseButton, L["CloseList"]);
+        AutomationProperties.SetName(JobsListBox, L["ListHeader"]);
+        AutomationProperties.SetHelpText(JobsListBox, L["ListArrowHint"]);
+        UpdateTopBar();
+
+        // Status bar
+        StatusHint.Text = L["ShortcutHint"];
+        AutomationProperties.SetName(MenuStatus, L["MenuStatus"]);
+        _menuStatusName = "";
+        UpdateMenuStatusName();
+        RefreshGlobalStatus(announce: false);
+
+        RefreshListItemsLanguage();
+    }
+
+    private static string FormatLocKey(string? key)
+    {
+        foreach (var option in FormatOptions)
+            if (option.Key == key) return option.LocKey;
+        return "FormatBest";
+    }
+
+    private void RebuildFormatCombo()
+    {
+        _isUpdatingFormat = true;
+        FormatCombo.Items.Clear();
+        ComboBoxItem? selected = null;
+        foreach (var (key, locKey) in FormatOptions)
+        {
+            var item = new ComboBoxItem { Content = L[locKey], Tag = key };
+            AutomationProperties.SetName(item, L[locKey]);
+            FormatCombo.Items.Add(item);
+            if (key == _formatKey) selected = item;
+        }
+        FormatCombo.SelectedItem = selected ?? FormatCombo.Items[0];
+        _isUpdatingFormat = false;
+    }
+
+    private void FormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingFormat) return;
+        if (FormatCombo.SelectedItem is ComboBoxItem { Tag: string key })
+        {
+            _formatKey = key;
+            SaveSettings();
+        }
+    }
+
+    private void RefreshListItemsLanguage()
+    {
+        foreach (var job in _jobs)
+        {
+            job.FormatLabel = L[FormatLocKey(job.FormatKey)];
+            if (job.State == JobState.Queued) job.Status = L["StatusQueued"];
+            else if (job.State == JobState.Resolving) job.Status = L["StatusResolving"];
+            else if (job.State == JobState.Paused) job.Status = L["StatusPaused"];
+            else if (job.State == JobState.Completed) job.Status = L["StatusDone"];
+            else if (job.State == JobState.Canceled) job.Status = L["StatusCanceled"];
+            else if (job.State == JobState.Downloading) job.Status = L["StatusDownloading"] + " " + job.ProgressText;
+        }
+    }
+
+    private void UpdateStartButton()
+    {
+        var hasText = !string.IsNullOrWhiteSpace(UrlTextBox.Text);
+        StartButton.Content = hasText ? L["StartDownload"] : L["AddToList"];
+        StartButton.IsEnabled = hasText;
+        AutomationProperties.SetName(StartButton, hasText ? L["StartDownload"] : L["AddToList"]);
+    }
+
+    private void UpdateTopBar()
+    {
+        var hasJobs = _jobs.Count > 0;
+        TopBar.Visibility = hasJobs ? Visibility.Visible : Visibility.Collapsed;
+        ToggleListButton.Content = L.Format("DownloadListCount", _jobs.Count);
+        AutomationProperties.SetName(ToggleListButton, _isListOpen ? L["HideList"] : L["ShowList"]);
+        ListPanel.Visibility = (hasJobs && _isListOpen) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowHome(bool focusUrl = true)
+    {
+        HomeView.Visibility = Visibility.Visible;
+        DownloadView.Visibility = Visibility.Collapsed;
+        if (focusUrl) UrlTextBox.Focus();
+    }
+
+    private void ShowDownload(DownloadJob job, bool focusAction = false)
+    {
+        _selectedJob = job;
+        DownloadView.DataContext = job;
+        HomeView.Visibility = Visibility.Collapsed;
+        DownloadView.Visibility = Visibility.Visible;
+        UpdateDownloadActions();
+        if (focusAction)
+        {
+            if (PauseButton.Visibility == Visibility.Visible) PauseButton.Focus();
+            else if (BackHomeButton.Visibility == Visibility.Visible) BackHomeButton.Focus();
+        }
+    }
+
+    private void UpdateDownloadActions()
+    {
+        if (_selectedJob == null)
+        {
+            PauseButton.Visibility = Visibility.Collapsed;
+            ResumeButton.Visibility = Visibility.Collapsed;
+            CancelButton.Visibility = Visibility.Collapsed;
+            OpenFolderButton.Visibility = Visibility.Collapsed;
+            BackHomeButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var state = _selectedJob.State;
+        PauseButton.Visibility = (state == JobState.Downloading || state == JobState.Resolving) ? Visibility.Visible : Visibility.Collapsed;
+        PauseButton.IsEnabled = state == JobState.Downloading || state == JobState.Resolving;
+
+        var showResume = state == JobState.Paused || state == JobState.Failed || state == JobState.Canceled || (state == JobState.Queued && !_isBusy);
+        ResumeButton.Visibility = showResume ? Visibility.Visible : Visibility.Collapsed;
+        ResumeButton.Content = state == JobState.Queued ? L["StartDownload"] : (state == JobState.Failed ? L["Retry"] : L["ResumeDownload"]);
+        AutomationProperties.SetName(ResumeButton, ResumeButton.Content?.ToString() ?? L["ResumeDownload"]);
+
+        CancelButton.Visibility = (state == JobState.Downloading || state == JobState.Resolving || state == JobState.Paused || state == JobState.Queued) ? Visibility.Visible : Visibility.Collapsed;
+        OpenFolderButton.Visibility = state == JobState.Completed ? Visibility.Visible : Visibility.Collapsed;
+        BackHomeButton.Visibility = Visibility.Visible;
+    }
+
+    private void SetListVisible(bool visible)
+    {
+        _isListOpen = visible;
+        UpdateTopBar();
+        if (visible)
+        {
+            FocusJobItem();
+        }
+    }
+
+    /// <summary>
+    /// Puts keyboard focus on the selected list row (not just the ListBox) so Up/Down arrows
+    /// move between downloads immediately and the screen reader announces each row.
+    /// </summary>
+    private void FocusJobItem(DownloadJob? job = null)
+    {
+        job ??= JobsListBox.SelectedItem as DownloadJob ?? _jobs.LastOrDefault();
+        if (job != null)
+        {
+            JobsListBox.SelectedItem = job;
+            JobsListBox.ScrollIntoView(job);
+            JobsListBox.UpdateLayout();
+            if (JobsListBox.ItemContainerGenerator.ContainerFromItem(job) is ListBoxItem item)
+            {
+                item.Focus();
+                return;
+            }
+        }
+        JobsListBox.Focus();
+    }
+
+    // ---------------------------------------------------------------------
+    // Download workflow
+    // ---------------------------------------------------------------------
+
+    private void UrlTextBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateStartButton();
+
+    private void UrlTextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            StartDownloadFromInput();
+        }
+    }
+
+    private void StartButton_Click(object sender, RoutedEventArgs e) => StartDownloadFromInput();
+
+    private void StartDownloadFromInput()
+    {
+        var url = UrlTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            Announce(L["UrlEmpty"]);
+            UrlTextBox.Focus();
+            return;
+        }
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            Announce(L["InvalidUrl"]);
+            MessageBox.Show(this, L["InvalidUrl"], L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            UrlTextBox.Focus();
+            return;
+        }
+
+        if (_formatKey is "mp3" or "m4a" or "wav" && Tools.FindFfmpeg() == null)
+        {
+            Announce(L["FormatRequiredFfmpeg"]);
+            MessageBox.Show(this, L["FormatRequiredFfmpeg"], L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            FormatCombo.Focus();
+            return;
+        }
+
+        EnsureDownloadFolder();
+
+        var job = new DownloadJob
+        {
+            Url = uri.AbsoluteUri,
+            Name = uri.Host,
+            OutputFolder = _downloadFolder,
+            State = JobState.Queued,
+            Status = L["StatusQueued"],
+            ProgressText = "0%",
+            DownloadedText = "0 B",
+            RemainingText = "",
+            SpeedText = "",
+            Progress = 0,
+            FormatKey = _formatKey,
+            FormatLabel = L[FormatLocKey(_formatKey)]
+        };
+        _jobs.Add(job);
+        _nextMilestone[job.Id] = 10;
+        _lastJobState[job.Id] = JobState.Queued;
+
+        _suppressSelection = true;
+        JobsListBox.SelectedItem = job;
+        _suppressSelection = false;
+
+        UrlTextBox.Clear();
+        ShowDownload(job, focusAction: true);
+        _isListOpen = true;
+        UpdateTopBar();
+        AppendLog(L["Added"] + " " + job.Url);
+        StatusText.Announce(L["Added"]);
+
+        if (_autoStart)
+            _ = ProcessQueueAsync();
+        else
+            UpdateDownloadActions();
+    }
+
+    private async Task ProcessQueueAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            while (true)
+            {
+                var next = _jobs.FirstOrDefault(j => j.State == JobState.Queued);
+                if (next == null) break;
+                _activeJob = next;
+                if (_selectedJob == next) UpdateDownloadActions();
+                await _service.RunAsync(next);
+                if (next.State == JobState.Completed || next.State == JobState.Failed)
+                    AddHistory(next);
+                _activeJob = null;
+                UpdateTopBar();
+                if (_selectedJob != null) UpdateDownloadActions();
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+            _activeJob = null;
+            if (_selectedJob != null) UpdateDownloadActions();
+        }
+    }
+
+    private void PauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        var job = _selectedJob ?? _activeJob;
+        if (job == null) return;
+        if (job.State != JobState.Downloading && job.State != JobState.Resolving) return;
+        _service.Pause(job);
+        AppendLog(L["PauseMsg"] + " " + job.Name);
+    }
+
+    private void ResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var job = _selectedJob ?? _activeJob;
+        if (job == null) return;
+
+        if (job.State == JobState.Queued)
+        {
+            _ = ProcessQueueAsync();
+            return;
+        }
+
+        if (job.State == JobState.Paused || job.State == JobState.Failed || job.State == JobState.Canceled)
+        {
+            job.Error = "";
+            job.Progress = 0;
+            job.ProgressText = "0%";
+            job.DownloadedText = "";
+            job.RemainingText = "";
+            job.SpeedText = "";
+            job.State = JobState.Queued;
+            job.Status = L["StatusQueued"];
+            _lastJobState.Remove(job.Id);
+            _lastJobStatus.Remove(job.Id);
+            _nextMilestone[job.Id] = 10;
+            AppendLog(L["ResumeMsg"] + " " + job.Name);
+            StatusText.Announce(L.Format("ResumeMsgDetail", job.Name));
+            UpdateDownloadActions();
+            _ = ProcessQueueAsync();
+        }
+    }
+
+    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        var job = _selectedJob ?? _activeJob;
+        if (job == null) return;
+        _service.Cancel(job);
+        AppendLog(L["CancelMsg"] + " " + job.Name);
+        StatusText.Announce(L.Format("CancelMsgDetail", job.Name));
+    }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = _selectedJob?.OutputFolder ?? _downloadFolder;
+        if (string.IsNullOrWhiteSpace(folder)) EnsureDownloadFolder();
+        folder = string.IsNullOrWhiteSpace(folder) ? _downloadFolder : folder;
+        try
+        {
+            if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+            var file = _selectedJob?.FilePath;
+            if (!string.IsNullOrWhiteSpace(file) && File.Exists(file))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+            else
+                Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Announce(L["OpenFolderError"]);
+            MessageBox.Show(this, L["OpenFolderError"] + "\n" + ex.Message, L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BackHome_Click(object sender, RoutedEventArgs e) => ShowHome();
+
+    private void JobsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelection) return;
+        if (JobsListBox.SelectedItem is DownloadJob job)
+        {
+            ShowDownload(job);
+            // Immediately speak the selected row (name, status, progress) when moving with arrows.
+            StatusText.Announce(BuildJobSpeech(job));
+        }
+    }
+
+    private void ToggleList_Click(object sender, RoutedEventArgs e)
+    {
+        if (_jobs.Count == 0)
+        {
+            _isListOpen = false;
+            UpdateTopBar();
+            return;
+        }
+        SetListVisible(!_isListOpen);
+    }
+
+    // ---------------------------------------------------------------------
+    // Zoom, theme, full screen
+    // ---------------------------------------------------------------------
+
+    private void ApplyZoom(double value, bool announce)
+    {
+        _zoom = Math.Clamp(Math.Round(value, 2), MinZoom, MaxZoom);
+        ZoomTransform.ScaleX = _zoom;
+        ZoomTransform.ScaleY = _zoom;
+        UpdateZoomMinSize();
+        if (announce)
+        {
+            SaveSettings();
+            Announce(L.Format("ZoomChanged", (int)Math.Round(_zoom * 100)));
+        }
+    }
+
+    private void UpdateZoomMinSize()
+    {
+        if (RootScroll.ViewportWidth <= 0 || RootScroll.ViewportHeight <= 0) return;
+        var targetWidth = RootScroll.ViewportWidth / _zoom;
+        var targetHeight = RootScroll.ViewportHeight / _zoom;
+        // Width must be constrained (not only MinWidth): inside a ScrollViewer the content is
+        // measured with infinite width, which would otherwise prevent text wrapping and overflow.
+        if (double.IsNaN(ZoomRoot.Width) || Math.Abs(ZoomRoot.Width - targetWidth) > 0.5)
+            ZoomRoot.Width = targetWidth;
+        if (double.IsNaN(ZoomRoot.MinHeight) || Math.Abs(ZoomRoot.MinHeight - targetHeight) > 0.5)
+            ZoomRoot.MinHeight = targetHeight;
+    }
+
+    private void RootScroll_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateZoomMinSize();
+
+    private void RootScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (Math.Abs(e.ViewportWidthChange) > 0.01 || Math.Abs(e.ViewportHeightChange) > 0.01)
+            UpdateZoomMinSize();
+    }
+
+    private void ZoomIn()
+    {
+        var target = Math.Floor(_zoom * 10 + 0.5 + 1) / 10;
+        ApplyZoom(target, announce: true);
+    }
+
+    private void ZoomOut()
+    {
+        var target = Math.Ceiling(_zoom * 10 - 0.5 - 1) / 10;
+        ApplyZoom(target, announce: true);
+    }
+
+    private void ZoomReset() => ApplyZoom(1.0, announce: true);
+
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
+        e.Handled = true;
+        if (e.Delta > 0) ZoomIn();
+        else if (e.Delta < 0) ZoomOut();
+    }
+
+    private void MenuZoomIn_Click(object sender, RoutedEventArgs e) => ZoomIn();
+    private void MenuZoomOut_Click(object sender, RoutedEventArgs e) => ZoomOut();
+    private void MenuZoomReset_Click(object sender, RoutedEventArgs e) => ZoomReset();
+
+    private void MenuTheme_Click(object sender, RoutedEventArgs e) => ToggleTheme();
+
+    private void ToggleTheme()
+    {
+        _isDarkTheme = !_isDarkTheme;
+        ThemeService.Apply(_isDarkTheme);
+        SaveSettings();
+        Announce(_isDarkTheme ? L["ThemeDark"] : L["ThemeLight"]);
+    }
+
+    private void MenuFullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullScreen)
+        {
+            _prevWindowState = WindowState;
+            _prevWindowStyle = WindowStyle;
+            _prevResizeMode = ResizeMode;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+            _isFullScreen = true;
+            Announce(L["FullscreenOn"]);
+        }
+        else
+        {
+            WindowStyle = _prevWindowStyle;
+            ResizeMode = _prevResizeMode;
+            WindowState = _prevWindowState;
+            _isFullScreen = false;
+            Announce(L["FullscreenOff"]);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Drag and drop
+    // ---------------------------------------------------------------------
+
+    private static bool HasDroppableContent(IDataObject data) =>
+        data.GetDataPresent(DataFormats.UnicodeText) ||
+        data.GetDataPresent(DataFormats.Text) ||
+        data.GetDataPresent(DataFormats.FileDrop);
+
+    private void Window_PreviewDragEnter(object sender, DragEventArgs e)
+    {
+        if (!HasDroppableContent(e.Data)) return;
+        e.Effects = DragDropEffects.Copy;
+        DropOverlay.Visibility = Visibility.Visible;
+        e.Handled = true;
+    }
+
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!HasDroppableContent(e.Data)) return;
+        e.Effects = DragDropEffects.Copy;
+        DropOverlay.Visibility = Visibility.Visible;
+        e.Handled = true;
+    }
+
+    private void Window_PreviewDragLeave(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void Window_PreviewDrop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (!HasDroppableContent(e.Data)) return;
+        e.Handled = true;
+
+        var url = ExtractDroppedUrl(e.Data);
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            Announce(L["InvalidUrl"]);
+            return;
+        }
+
+        ShowHome(focusUrl: false);
+        UrlTextBox.Text = url;
+        UrlTextBox.Focus();
+        UrlTextBox.CaretIndex = UrlTextBox.Text.Length;
+        Announce(L["LinkDropped"]);
+    }
+
+    private static string? ExtractDroppedUrl(IDataObject data)
+    {
+        string? text = null;
+        try
+        {
+            if (data.GetDataPresent(DataFormats.UnicodeText))
+                text = data.GetData(DataFormats.UnicodeText) as string;
+            else if (data.GetDataPresent(DataFormats.Text))
+                text = data.GetData(DataFormats.Text) as string;
+        }
+        catch { }
+
+        if (string.IsNullOrWhiteSpace(text) && data.GetDataPresent(DataFormats.FileDrop) &&
+            data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            try
+            {
+                var file = files[0];
+                var ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext is ".txt" or ".url")
+                {
+                    var info = new FileInfo(file);
+                    if (info.Length <= 64 * 1024)
+                    {
+                        var content = File.ReadAllText(file);
+                        foreach (var raw in content.Split('\n'))
+                        {
+                            var line = raw.Trim();
+                            if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase))
+                            {
+                                text = line[4..].Trim();
+                                break;
+                            }
+                            if (Uri.TryCreate(line, UriKind.Absolute, out var u) &&
+                                (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps))
+                            {
+                                text = line;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (string.IsNullOrWhiteSpace(text)) return null;
+
+        var match = Regex.Match(text, @"https?://[^\s""<>]+", RegexOptions.IgnoreCase);
+        if (match.Success) return match.Value.Trim();
+
+        // Some apps drop "www.example.com/..." without a scheme.
+        var bare = text.Trim();
+        if (Regex.IsMatch(bare, @"^[\w.-]+\.[A-Za-z]{2,}(/\S*)?$"))
+            return "https://" + bare;
+        return null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Menus
+    // ---------------------------------------------------------------------
+
+    private void MenuNewDownload_Click(object sender, RoutedEventArgs e) => ShowHome();
+
+    private void MenuExit_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void MenuStatus_Click(object sender, RoutedEventArgs e) => AnnounceStatusNow();
+
+    private void MenuGithub_Click(object sender, RoutedEventArgs e) => OpenExternal(AppInfo.GitHubUrl);
+
+    private async void MenuCheckUpdates_Click(object sender, RoutedEventArgs e) => await CheckForUpdatesInteractiveAsync();
+
+    private void MenuSettings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
+    private void MenuHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new HistoryWindow(_history, () =>
+        {
+            _history.Clear();
+            SaveHistory();
+            Announce(L["HistoryCleared"]);
+        })
+        { Owner = this };
+        window.ShowDialog();
+    }
+
+    private void MenuHowTo_Click(object sender, RoutedEventArgs e) => OpenHelp(0);
+
+    private void MenuLicense_Click(object sender, RoutedEventArgs e) => OpenHelp(2);
+
+    private void MenuAbout_Click(object sender, RoutedEventArgs e) => OpenHelp(1);
+
+    private void OpenHelp(int tab)
+    {
+        var window = new HelpWindow(tab) { Owner = this };
+        window.ShowDialog();
+    }
+
+    private void OpenSettings()
+    {
+        EnsureDownloadFolder();
+        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            _downloadFolder = dlg.FolderPath;
+            _autoStart = dlg.AutoStart;
+            _keepHistory = dlg.KeepHistory;
+            _formatKey = dlg.FormatKey;
+            _checkUpdates = dlg.CheckUpdates;
+            if (_isDarkTheme != dlg.DarkTheme)
+            {
+                _isDarkTheme = dlg.DarkTheme;
+                ThemeService.Apply(_isDarkTheme);
+            }
+            if (L.Language != dlg.SelectedLanguage)
+                L.Language = dlg.SelectedLanguage;
+            ApplyLanguage();
+            SaveSettings();
+            StatusText.Announce(L["SettingsSaved"]);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Updates and developer links
+    // ---------------------------------------------------------------------
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            if (!IsLoaded || !_checkUpdates) return;
+            var info = await _updateService.CheckAsync();
+            if (info.HasError || !info.UpdateAvailable || string.IsNullOrWhiteSpace(info.LatestVersion)) return;
+            if (IsLoaded)
+                StatusText.Announce(L.Format("UpdateAvailableStatus", info.LatestVersion));
+        }
+        catch
+        {
+            // Silent automatic check: network errors must never disturb the user.
+        }
+    }
+
+    private async Task CheckForUpdatesInteractiveAsync()
+    {
+        if (_updateCheckRunning) return;
+        _updateCheckRunning = true;
+        StatusText.Announce(L["CheckingUpdates"]);
+        try
+        {
+            var info = await _updateService.CheckAsync();
+            if (!IsLoaded) return;
+            if (info.HasError)
+            {
+                var detail = info.Error == "no-release" ? L["UpdateNoRelease"] : (info.Error ?? "");
+                var errorMsg = L.Format("UpdateCheckFailed", detail);
+                StatusText.Announce(errorMsg);
+                MessageBox.Show(this, errorMsg, L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (info.UpdateAvailable)
+            {
+                var notes = (info.ReleaseNotes ?? "").Trim();
+                if (notes.Length > 700) notes = notes[..700] + "…";
+                var prompt = L.Format("UpdateFoundPrompt", info.LatestVersion, info.CurrentVersion, notes);
+                StatusText.Announce(L.Format("UpdateAvailable", info.LatestVersion, info.CurrentVersion));
+                var answer = MessageBox.Show(this, prompt, L["UpdateFoundTitle"], MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (answer == MessageBoxResult.Yes) OpenExternal(info.ReleaseUrl);
+            }
+            else
+            {
+                var msg = L.Format("UpdateUpToDate", info.CurrentVersion);
+                StatusText.Announce(msg);
+                MessageBox.Show(this, msg, L["UpToDateTitle"], MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        finally
+        {
+            _updateCheckRunning = false;
+        }
+    }
+
+    private void OpenExternal(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+            StatusText.Announce(L["OpenReleaseError"]);
+            MessageBox.Show(this, L["OpenReleaseError"] + "\n" + url, L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Keyboard: F6 (menu), F11, F1, shortcuts
+    // ---------------------------------------------------------------------
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var ctrl = Keyboard.Modifiers == ModifierKeys.Control;
+        var none = Keyboard.Modifiers == ModifierKeys.None;
+
+        if (key == Key.F6 && none)
+        {
+            e.Handled = true;
+            FocusMenu();
+            return;
+        }
+        if (key == Key.F11)
+        {
+            e.Handled = true;
+            ToggleFullscreen();
+            return;
+        }
+        if (key == Key.F1)
+        {
+            e.Handled = true;
+            OpenHelp(0);
+            return;
+        }
+        if (key == Key.F9 && none)
+        {
+            e.Handled = true;
+            AnnounceStatusNow();
+            return;
+        }
+        if (key == Key.Escape)
+        {
+            if (_isListOpen && _jobs.Count > 0)
+            {
+                e.Handled = true;
+                SetListVisible(false);
+                return;
+            }
+            if (DownloadView.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                ShowHome();
+                return;
+            }
+        }
+        if (ctrl && (key == Key.OemPlus || key == Key.Add))
+        {
+            e.Handled = true;
+            ZoomIn();
+            return;
+        }
+        if (ctrl && (key == Key.OemMinus || key == Key.Subtract))
+        {
+            e.Handled = true;
+            ZoomOut();
+            return;
+        }
+        if (ctrl && (key == Key.D0 || key == Key.NumPad0))
+        {
+            e.Handled = true;
+            ZoomReset();
+            return;
+        }
+        if (ctrl && key == Key.N)
+        {
+            e.Handled = true;
+            ShowHome();
+            return;
+        }
+        if (ctrl && key == Key.OemComma)
+        {
+            e.Handled = true;
+            OpenSettings();
+            return;
+        }
+        if (ctrl && key == Key.D)
+        {
+            e.Handled = true;
+            ToggleList_Click(sender, e);
+            return;
+        }
+        if (ctrl && key == Key.P)
+        {
+            e.Handled = true;
+            var job = _selectedJob ?? _activeJob;
+            if (job == null) return;
+            if (job.State == JobState.Downloading || job.State == JobState.Resolving)
+                PauseButton_Click(sender, e);
+            else if (job.State == JobState.Paused || job.State == JobState.Failed)
+                ResumeButton_Click(sender, e);
+        }
+    }
+
+    private void FocusMenu()
+    {
+        if (MainMenu.IsKeyboardFocusWithin)
+        {
+            if (HomeView.Visibility == Visibility.Visible) UrlTextBox.Focus();
+            else BackHomeButton.Focus();
+            return;
+        }
+        MainMenu.Focus();
+        if (MainMenu.Items.Count > 0 && MainMenu.Items[0] is MenuItem first)
+            first.Focus();
+    }
+
+    // ---------------------------------------------------------------------
+    // Service events
+    // ---------------------------------------------------------------------
+
+    private void OnNotification(DownloadJob job, string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            AppendLog(message);
+            StatusText.Announce(message);
+            UpdateMenuStatusName();
+        });
+    }
+
+    private void OnJobChanged(DownloadJob job)
+    {
+        // Called from background threads many times per second: coalesce UI work into one flush.
+        lock (_dirtyJobs)
+        {
+            _dirtyJobs.Add(job);
+            if (_uiFlushScheduled) return;
+            _uiFlushScheduled = true;
+        }
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FlushJobChanges));
+    }
+
+    private void FlushJobChanges()
+    {
+        List<DownloadJob> changed;
+        lock (_dirtyJobs)
+        {
+            changed = _dirtyJobs.ToList();
+            _dirtyJobs.Clear();
+            _uiFlushScheduled = false;
+        }
+
+        UpdateTopBar();
+        foreach (var job in changed)
+        {
+            if (ReferenceEquals(job, _selectedJob))
+                UpdateDownloadActions();
+            ProcessJobAnnouncements(job);
+        }
+        UpdateMenuStatusName();
+
+        // Keep the live status region up to date silently; announcements are raised separately.
+        // Do not overwrite the explicit completion / error / pause message while it is still current.
+        var active = _jobs.FirstOrDefault(j => j.State == JobState.Downloading || j.State == JobState.Resolving);
+        if (active != null)
+            StatusText.SetSilently(BuildJobSpeech(active));
+    }
+
+    private void ProcessJobAnnouncements(DownloadJob job)
+    {
+        _lastJobState.TryGetValue(job.Id, out var previousState);
+        _lastJobStatus.TryGetValue(job.Id, out var previousStatus);
+        var status = job.Status ?? "";
+
+        if (job.State == JobState.Downloading)
+        {
+            if (previousState != JobState.Downloading)
+            {
+                _nextMilestone[job.Id] = 10;
+                StatusText.Announce(L.Format("DownloadStartedAnnounce", job.Name));
+            }
+            else if (!string.Equals(previousStatus, status, StringComparison.Ordinal) &&
+                     (status == L["StatusMerging"] || status == L["ExtractAudioPending"]))
+            {
+                StatusText.Announce(L.Format("JobStageAnnounce", job.Name, status));
+            }
+
+            if (ReferenceEquals(job, _activeJob))
+            {
+                if (!_nextMilestone.TryGetValue(job.Id, out var next) || next <= 0) next = 10;
+                if (job.Progress >= next && job.Progress < 100)
+                {
+                    var now = DateTime.UtcNow;
+                    if ((now - _lastMilestoneAnnounce).TotalMilliseconds >= 1500)
+                    {
+                        _lastMilestoneAnnounce = now;
+                        var milestone = Math.Max(10, ((int)Math.Floor(job.Progress / 10.0)) * 10);
+                        _nextMilestone[job.Id] = Math.Min(100, milestone + 10);
+                        StatusText.Announce(BuildJobSpeech(job));
+                    }
+                }
+            }
+        }
+        else if (job.State is JobState.Queued or JobState.Resolving)
+        {
+            _nextMilestone[job.Id] = 10;
+        }
+
+        _lastJobState[job.Id] = job.State;
+        _lastJobStatus[job.Id] = status;
+    }
+
+    private string BuildJobSpeech(DownloadJob job)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(job.Name)) parts.Add(job.Name);
+        if (!string.IsNullOrWhiteSpace(job.FormatLabel)) parts.Add(L["FormatLabel"] + " " + job.FormatLabel);
+        if (!string.IsNullOrWhiteSpace(job.Status)) parts.Add(job.Status);
+        if (job.State is JobState.Downloading or JobState.Paused)
+        {
+            if (!string.IsNullOrWhiteSpace(job.ProgressText)) parts.Add(L["ProgressLabel"] + " " + job.ProgressText);
+            if (!string.IsNullOrWhiteSpace(job.DownloadedText)) parts.Add(L["DownloadedLabel"] + " " + job.DownloadedText);
+            if (!string.IsNullOrWhiteSpace(job.RemainingText)) parts.Add(L["RemainingLabel"] + " " + job.RemainingText);
+            if (!string.IsNullOrWhiteSpace(job.SpeedText)) parts.Add(L["SpeedLabel"] + " " + job.SpeedText);
+        }
+        if (job.State == JobState.Completed && !string.IsNullOrWhiteSpace(job.OutputFolder))
+            parts.Add(L["FolderLabel"] + " " + job.OutputFolder);
+        if (job.State == JobState.Failed && !string.IsNullOrWhiteSpace(job.Error))
+            parts.Add(job.Error);
+        return string.Join(" — ", parts);
+    }
+
+    private void RefreshGlobalStatus(bool announce)
+    {
+        var active = _jobs.FirstOrDefault(j => j.State == JobState.Downloading || j.State == JobState.Resolving);
+        var job = active ?? _selectedJob ?? _jobs.LastOrDefault();
+        var text = job == null ? L["Ready"] : BuildJobSpeech(job);
+        if (announce) StatusText.Announce(text);
+        else StatusText.SetSilently(text);
+    }
+
+    private void AnnounceStatusNow()
+    {
+        var active = _jobs.FirstOrDefault(j => j.State == JobState.Downloading || j.State == JobState.Resolving);
+        if (active != null)
+        {
+            StatusText.Announce(BuildJobSpeech(active));
+            return;
+        }
+        if (_selectedJob != null)
+        {
+            StatusText.Announce(BuildJobSpeech(_selectedJob));
+            return;
+        }
+        var last = _jobs.LastOrDefault();
+        StatusText.Announce(last != null ? BuildJobSpeech(last) : L["Ready"]);
+    }
+
+    private void UpdateMenuStatusName()
+    {
+        var active = _jobs.FirstOrDefault(j => j.State == JobState.Downloading || j.State == JobState.Resolving);
+        string shortStatus;
+        if (active != null)
+        {
+            shortStatus = active.State == JobState.Downloading
+                ? L["StatusDownloading"] + " " + (Math.Floor(active.Progress / 5.0) * 5) + "%"
+                : active.Status;
+        }
+        else if (_selectedJob != null && _selectedJob.State != JobState.Queued)
+        {
+            shortStatus = _selectedJob.Status;
+        }
+        else
+        {
+            shortStatus = L["Ready"];
+        }
+
+        var name = L["MenuStatus"] + " — " + shortStatus;
+        if (name == _menuStatusName) return;
+        _menuStatusName = name;
+        AutomationProperties.SetName(MenuStatus, name);
+    }
+
+    private void AppendLog(string message)
+    {
+        Debug.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
+    }
+
+    private void Announce(string message) => StatusText.Announce(message);
+
+    // ---------------------------------------------------------------------
+    // Settings, history, folder persistence
+    // ---------------------------------------------------------------------
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        var active = _jobs.Where(j => j.State == JobState.Downloading || j.State == JobState.Resolving).ToList();
+        if (active.Count > 0)
+        {
+            var answer = MessageBox.Show(this, L["ConfirmExit"], L["AppTitle"], MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+            foreach (var job in active) _service.Cancel(job);
+        }
+        SaveSettings();
+        base.OnClosing(e);
+    }
+
+    private void EnsureDownloadFolder()
+    {
+        if (string.IsNullOrWhiteSpace(_downloadFolder))
+        {
+            _downloadFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+        try { Directory.CreateDirectory(_downloadFolder); } catch { }
+    }
+
+    private static string AppDataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EasyDownload");
+    private static string LegacyAppDataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleDownloader");
+    private string SettingsPath => Path.Combine(AppDataDir, "settings.json");
+    private string HistoryPath => Path.Combine(AppDataDir, "history.json");
+
+    private static string ExistingConfigFile(string fileName)
+    {
+        var current = Path.Combine(AppDataDir, fileName);
+        if (File.Exists(current)) return current;
+        var legacy = Path.Combine(LegacyAppDataDir, fileName);
+        return File.Exists(legacy) ? legacy : current;
+    }
+
+    private void LoadSettings()
+    {
+        try
+        {
+            var path = ExistingConfigFile("settings.json");
+            if (File.Exists(path))
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path));
+                if (s != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(s.Folder)) _downloadFolder = s.Folder;
+                    if (s.Language == "en") L.Language = AppLanguage.English;
+                    else if (s.Language == "ar") L.Language = AppLanguage.Arabic;
+                    _autoStart = s.AutoStart ?? true;
+                    _keepHistory = s.KeepHistory ?? true;
+                    _checkUpdates = s.CheckUpdates ?? true;
+                    _isDarkTheme = s.DarkTheme ?? false;
+                    if (!string.IsNullOrWhiteSpace(s.Format) && FormatOptions.Any(o => o.Key == s.Format))
+                        _formatKey = s.Format;
+                    if (s.Zoom is double z) _zoom = Math.Clamp(z, MinZoom, MaxZoom);
+                }
+            }
+        }
+        catch { }
+        EnsureDownloadFolder();
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(SettingsPath)!;
+            Directory.CreateDirectory(dir);
+            var s = new Settings
+            {
+                Folder = _downloadFolder,
+                Language = L.IsEnglish ? "en" : "ar",
+                AutoStart = _autoStart,
+                KeepHistory = _keepHistory,
+                CheckUpdates = _checkUpdates,
+                Format = _formatKey,
+                Zoom = _zoom,
+                DarkTheme = _isDarkTheme
+            };
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private void LoadHistory()
+    {
+        try
+        {
+            var path = ExistingConfigFile("history.json");
+            if (!File.Exists(path)) return;
+            var items = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(path));
+            if (items != null) _history.AddRange(items);
+        }
+        catch { }
+    }
+
+    private void SaveHistory()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(HistoryPath)!;
+            Directory.CreateDirectory(dir);
+            var trimmed = _history.OrderByDescending(h => h.Date).Take(500).ToList();
+            File.WriteAllText(HistoryPath, JsonSerializer.Serialize(trimmed, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private void AddHistory(DownloadJob job)
+    {
+        if (!_keepHistory) return;
+        _history.Add(new HistoryEntry
+        {
+            Date = DateTime.Now,
+            Name = job.Name,
+            Url = job.Url,
+            Status = job.State == JobState.Completed ? L["StatusDone"] : (string.IsNullOrWhiteSpace(job.Error) ? L["StatusFailed"] : L["StatusFailed"] + ": " + job.Error),
+            Folder = job.OutputFolder
+        });
+        SaveHistory();
+    }
+
+    private sealed class Settings
+    {
+        public string? Folder { get; set; }
+        public string? Language { get; set; }
+        public bool? AutoStart { get; set; }
+        public bool? KeepHistory { get; set; }
+        public bool? CheckUpdates { get; set; }
+        public string? Format { get; set; }
+        public double? Zoom { get; set; }
+        public bool? DarkTheme { get; set; }
+    }
+}

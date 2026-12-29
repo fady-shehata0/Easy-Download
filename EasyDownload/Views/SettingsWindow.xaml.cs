@@ -1,0 +1,353 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using EasyDownload.Services;
+
+namespace EasyDownload.Views;
+
+public partial class SettingsWindow : Window
+{
+    private readonly AppLocalization L = AppLocalization.Instance;
+    private readonly UpdateService _updateService = new();
+    private CancellationTokenSource? _updateCts;
+    private UpdateInfo? _lastUpdate;
+    private bool _busy;
+
+    private static readonly (string Key, string LocKey)[] FormatOptions =
+    {
+        ("best", "FormatBest"),
+        ("1080", "Format1080"),
+        ("720", "Format720"),
+        ("480", "Format480"),
+        ("360", "Format360"),
+        ("mp3", "FormatMp3"),
+        ("m4a", "FormatM4a"),
+        ("wav", "FormatWav"),
+        ("audio", "FormatAudioOriginal")
+    };
+
+    public AppLanguage SelectedLanguage { get; private set; }
+    public string FolderPath { get; private set; }
+    public bool AutoStart { get; private set; }
+    public bool KeepHistory { get; private set; }
+    public bool CheckUpdates { get; private set; }
+    public bool DarkTheme { get; private set; }
+    public string FormatKey { get; private set; }
+
+    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates)
+    {
+        InitializeComponent();
+        // Keep the dialog inside the work area on small or scaled screens.
+        var area = SystemParameters.WorkArea;
+        MaxHeight = Math.Max(MinHeight, area.Height - 16);
+        MaxWidth = Math.Max(MinWidth, area.Width - 16);
+        if (Height > MaxHeight) Height = MaxHeight;
+        if (Width > MaxWidth) Width = MaxWidth;
+
+        SelectedLanguage = language;
+        FolderPath = folder;
+        AutoStart = autoStart;
+        KeepHistory = keepHistory;
+        CheckUpdates = checkUpdates;
+        FormatKey = formatKey;
+        DarkTheme = darkTheme;
+        FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        ApplyLanguage();
+
+        FolderTextBox.Text = folder;
+        LanguageCombo.SelectedIndex = language == AppLanguage.Arabic ? 0 : 1;
+        AutoStartCheck.IsChecked = autoStart;
+        KeepHistoryCheck.IsChecked = keepHistory;
+        CheckUpdatesCheck.IsChecked = checkUpdates;
+        ThemeCheck.IsChecked = darkTheme;
+        SelectFormat(formatKey);
+
+        Loaded += (_, _) =>
+        {
+            FolderTextBox.Focus();
+            FolderTextBox.SelectAll();
+        };
+    }
+
+    private void SelectFormat(string key)
+    {
+        foreach (ComboBoxItem item in FormatCombo.Items)
+        {
+            if ((item.Tag as string) == key)
+            {
+                FormatCombo.SelectedItem = item;
+                return;
+            }
+        }
+        if (FormatCombo.Items.Count > 0) FormatCombo.SelectedIndex = 0;
+    }
+
+    private void ApplyLanguage()
+    {
+        Title = L["SettingsTitle"];
+        HeaderTitle.Text = L["SettingsTitle"];
+        HeaderIntro.Text = L["SettingsIntro"];
+        SectionGeneralTitle.Text = L["SectionGeneral"];
+        LanguageLabel.Text = L["SettingsLanguage"];
+        FormatLabel.Text = L["SettingsFormat"];
+        ThemeCheck.Content = L["SettingsTheme"];
+        SectionFilesTitle.Text = L["SectionFiles"];
+        FolderLabel.Text = L["SettingsFolder"];
+        BrowseButton.Content = L["Browse"];
+        AutoStartCheck.Content = L["SettingsAutoStart"];
+        KeepHistoryCheck.Content = L["SettingsKeepHistory"];
+        SectionUpdatesTitle.Text = L["SectionUpdates"];
+        CheckUpdatesCheck.Content = L["SettingsCheckUpdates"];
+        CheckUpdatesButton.Content = L["CheckNow"];
+        DownloadUpdateButton.Content = L["DownloadUpdate"];
+        OpenReleasesButton.Content = L["OpenReleases"];
+        OpenRepoButton.Content = L["OpenRepo"];
+        GitHubUrlText.Text = L["GitHubRepoLabel"] + " " + AppInfo.GitHubUrl;
+        UpdateStatusText.SetSilently(L["UpdateIdle"]);
+        SectionComponentsTitle.Text = L["SectionComponents"];
+        FFmpegLabel.Text = L["ComponentsFFmpeg"];
+        YtDlpLabel.Text = L["ComponentsYtDlp"];
+        SaveButton.Content = L["Save"];
+        CancelButton.Content = L["Cancel"];
+
+        var previousKey = (FormatCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        FormatCombo.Items.Clear();
+        foreach (var (key, locKey) in FormatOptions)
+        {
+            var item = new ComboBoxItem { Content = L[locKey], Tag = key };
+            AutomationProperties.SetName(item, L[locKey]);
+            FormatCombo.Items.Add(item);
+        }
+        SelectFormat(previousKey ?? FormatKey);
+
+        var ffmpeg = Tools.FindFfmpeg();
+        FFmpegState.Text = ffmpeg != null ? L["Available"] : L["Missing"];
+        FFmpegState.Foreground = ffmpeg != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        FFmpegPath.Text = ffmpeg ?? "—";
+
+        var ytDlp = Tools.FindYtDlp();
+        YtDlpState.Text = ytDlp != null ? L["Available"] : L["Missing"];
+        YtDlpState.Foreground = ytDlp != null ? Brushes.ForestGreen : Brushes.DarkOrange;
+        YtDlpPath.Text = ytDlp ?? "—";
+
+        ComponentsNote.Text = L["FfmpegMissingNote"];
+
+        AutomationProperties.SetName(LanguageCombo, L["SettingsLanguage"]);
+        AutomationProperties.SetName(FormatCombo, L["SettingsFormat"]);
+        AutomationProperties.SetName(ThemeCheck, L["SettingsTheme"]);
+        AutomationProperties.SetName(FolderTextBox, L["SettingsFolder"]);
+        AutomationProperties.SetName(BrowseButton, L["Browse"]);
+        AutomationProperties.SetName(AutoStartCheck, L["SettingsAutoStart"]);
+        AutomationProperties.SetName(KeepHistoryCheck, L["SettingsKeepHistory"]);
+        AutomationProperties.SetName(CheckUpdatesCheck, L["SettingsCheckUpdates"]);
+        AutomationProperties.SetName(CheckUpdatesButton, L["CheckNow"]);
+        AutomationProperties.SetName(DownloadUpdateButton, L["DownloadUpdate"]);
+        AutomationProperties.SetName(OpenReleasesButton, L["OpenReleases"]);
+        AutomationProperties.SetName(OpenRepoButton, L["OpenRepo"] + " — " + AppInfo.GitHubUrl);
+        AutomationProperties.SetName(SaveButton, L["Save"]);
+        AutomationProperties.SetName(CancelButton, L["Cancel"]);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            DialogResult = false;
+        }
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        BeginUpdateOperation();
+        UpdateStatusText.Announce(L["CheckingUpdates"]);
+        try
+        {
+            var info = await _updateService.CheckAsync(_updateCts?.Token ?? CancellationToken.None);
+            if (_updateCts?.IsCancellationRequested == true || !IsLoaded) return;
+            _lastUpdate = info;
+            if (info.HasError)
+            {
+                var detail = info.Error == "no-release" ? L["UpdateNoRelease"] : (info.Error ?? "");
+                UpdateStatusText.Announce(L.Format("UpdateCheckFailed", detail));
+                DownloadUpdateButton.Visibility = Visibility.Collapsed;
+            }
+            else if (info.UpdateAvailable)
+            {
+                UpdateStatusText.Announce(L.Format("UpdateAvailable", info.LatestVersion, info.CurrentVersion));
+                DownloadUpdateButton.Content = info.InstallerDownloadUrl != null ? L["DownloadUpdate"] : L["OpenInBrowser"];
+                AutomationProperties.SetName(DownloadUpdateButton, DownloadUpdateButton.Content?.ToString() ?? L["DownloadUpdate"]);
+                DownloadUpdateButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateStatusText.Announce(L.Format("UpdateUpToDate", info.CurrentVersion));
+                DownloadUpdateButton.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded) UpdateStatusText.Announce(L.Format("UpdateCheckFailed", ex.Message));
+        }
+        finally
+        {
+            EndUpdateOperation();
+        }
+    }
+
+    private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _lastUpdate == null) return;
+        var info = _lastUpdate;
+        if (string.IsNullOrWhiteSpace(info.InstallerDownloadUrl))
+        {
+            OpenUrl(info.ReleaseUrl);
+            return;
+        }
+
+        BeginUpdateOperation();
+        UpdateStatusText.Announce(L["DownloadingUpdateIndeterminate"]);
+        try
+        {
+            var version = string.IsNullOrWhiteSpace(info.LatestVersion) ? "latest" : info.LatestVersion;
+            foreach (var c in Path.GetInvalidFileNameChars()) version = version.Replace(c, '_');
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            var destination = Path.Combine(downloads, $"EasyDownload-Setup-{version}.exe");
+            var lastPct = -100;
+            var progress = new Progress<(long Received, long? Total)>(p =>
+            {
+                if (_updateCts?.IsCancellationRequested == true || !IsLoaded) return;
+                if (p.Total is > 0)
+                {
+                    var pct = (int)Math.Min(100, p.Received * 100 / p.Total.Value);
+                    UpdateStatusText.SetSilently(L.Format("DownloadingUpdate", pct));
+                    if (pct >= lastPct + 25)
+                    {
+                        lastPct = pct;
+                        UpdateStatusText.RaiseLiveRegionChanged();
+                    }
+                }
+            });
+            await _updateService.DownloadFileAsync(info.InstallerDownloadUrl, destination, progress, _updateCts?.Token ?? CancellationToken.None);
+            if (_updateCts?.IsCancellationRequested == true || !IsLoaded) return;
+
+            UpdateStatusText.Announce(L.Format("UpdateDownloaded", destination));
+            var answer = MessageBox.Show(this, L.Format("UpdateDownloadedPrompt", destination), L["CheckUpdatesTitle"], MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
+                }
+                catch
+                {
+                    OpenUrl(info.ReleaseUrl);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded) UpdateStatusText.Announce(L.Format("UpdateDownloadFailed", ex.Message));
+        }
+        finally
+        {
+            EndUpdateOperation();
+        }
+    }
+
+    private void BeginUpdateOperation()
+    {
+        _busy = true;
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+        SetUpdateButtonsEnabled(false);
+    }
+
+    private void EndUpdateOperation()
+    {
+        _busy = false;
+        if (!IsLoaded) return;
+        SetUpdateButtonsEnabled(true);
+        if (_lastUpdate?.InstallerDownloadUrl != null)
+            DownloadUpdateButton.Content = L["DownloadUpdate"];
+        else if (_lastUpdate?.UpdateAvailable == true)
+            DownloadUpdateButton.Content = L["OpenInBrowser"];
+        AutomationProperties.SetName(DownloadUpdateButton, DownloadUpdateButton.Content?.ToString() ?? L["DownloadUpdate"]);
+    }
+
+    private void SetUpdateButtonsEnabled(bool enabled)
+    {
+        CheckUpdatesButton.IsEnabled = enabled;
+        OpenReleasesButton.IsEnabled = enabled;
+        OpenRepoButton.IsEnabled = enabled;
+        DownloadUpdateButton.IsEnabled = enabled && _lastUpdate?.UpdateAvailable == true;
+    }
+
+    private void OpenReleases_Click(object sender, RoutedEventArgs e) => OpenUrl(AppInfo.ReleasesUrl);
+    private void OpenRepo_Click(object sender, RoutedEventArgs e) => OpenUrl(AppInfo.GitHubUrl);
+
+    private void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+            MessageBox.Show(this, L["OpenReleaseError"] + "\n" + url, L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        try { _updateCts?.Cancel(); _updateCts?.Dispose(); } catch { }
+        base.OnClosed(e);
+    }
+
+    private void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = L["SettingsFolder"],
+            InitialDirectory = Directory.Exists(FolderTextBox.Text)
+                ? FolderTextBox.Text
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        };
+        if (dialog.ShowDialog(this) == true)
+            FolderTextBox.Text = dialog.FolderName;
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = FolderTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(folder))
+            folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+        SelectedLanguage = LanguageCombo.SelectedIndex == 0 ? AppLanguage.Arabic : AppLanguage.English;
+        FolderPath = folder;
+        AutoStart = AutoStartCheck.IsChecked == true;
+        KeepHistory = KeepHistoryCheck.IsChecked == true;
+        CheckUpdates = CheckUpdatesCheck.IsChecked == true;
+        DarkTheme = ThemeCheck.IsChecked == true;
+        FormatKey = (FormatCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "best";
+        DialogResult = true;
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+    }
+}

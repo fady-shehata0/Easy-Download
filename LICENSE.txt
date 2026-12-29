@@ -1,0 +1,25 @@
+﻿اتفاقية ترخيص استخدام برنامج إيزي داونلود - التنزيل السهل
+Easy Download - Simple Downloading — License Agreement
+
+المطور / Developer: فادي شحاته (Fady Shehata)
+المدونة / Blog: https://eng-fadyshehata.blogspot.com/
+فيسبوك / Facebook: https://fb.com/fady.shehata.eg
+تليجرام / Telegram: https://t.me/fady_shehata
+GitHub: https://github.com/fady-shehata0/Easy-Download
+الإصدار / Version: 2.1.0
+
+1) يُرخَّص لك استخدام هذا البرنامج للاستخدام الشخصي أو غير التجاري على أجهزة تملكها أو تديرها.
+2) البرنامج يُقدَّم "كما هو" دون أي ضمانات صريحة أو ضمنية، والمطور غير مسؤول عن أي أضرار مباشرة أو غير مباشرة ناتجة عن الاستخدام.
+3) يُمنع إعادة بيع البرنامج أو توزيعه كمنتج تجاري دون إذن كتابي من المطور.
+4) يجب احترام حقوق الملكية الفكرية وحقوق النشر للمحتوى الذي تنزّله، وأنت المسؤول وحدك عن التأكد من مشروعية تنزيل المحتوى.
+5) الأدوات المساعدة المرفقة: yt-dlp (ترخيص Unlicense) و FFmpeg (ترخيص GPL/LGPL حسب البناء)، وتخضع لتراخيصها الخاصة المذكورة في مواقعها الرسمية.
+6) باستخدامك البرنامج فإنك توافق على شروط هذه الاتفاقية.
+
+1) This software is licensed for personal, non-commercial use on computers you own or manage.
+2) The software is provided "AS IS" without warranties of any kind, express or implied. The developer is not liable for any direct or indirect damages arising from its use.
+3) You may not resell or redistribute this software as a commercial product without the developer's written permission.
+4) You must respect intellectual property and copyright laws for any content you download. You are solely responsible for ensuring you have the right to download that content.
+5) Bundled helper tools: yt-dlp (Unlicense) and FFmpeg (GPL/LGPL depending on the build) are subject to their own licenses listed on their official websites.
+6) By using this software you agree to the terms of this license.
+
+Copyright © 2026 Fady Shehata. All rights reserved.
