@@ -780,7 +780,8 @@ public partial class MainWindow : Window
     private void OpenSettings()
     {
         EnsureDownloadFolder();
-        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates) { Owner = this };
+        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates,
+            () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused)) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
             _downloadFolder = dlg.FolderPath;

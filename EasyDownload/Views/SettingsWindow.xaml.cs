@@ -14,7 +14,10 @@ public partial class SettingsWindow : Window
 {
     private readonly AppLocalization L = AppLocalization.Instance;
     private readonly UpdateService _updateService = new();
+    private readonly YtDlpEngineService _engineService = new();
+    private readonly Func<bool>? _downloadActive;
     private CancellationTokenSource? _updateCts;
+    private CancellationTokenSource? _engineCts;
     private UpdateInfo? _lastUpdate;
     private bool _busy;
 
@@ -39,7 +42,8 @@ public partial class SettingsWindow : Window
     public bool DarkTheme { get; private set; }
     public string FormatKey { get; private set; }
 
-    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates)
+    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates,
+        Func<bool>? downloadActive = null)
     {
         InitializeComponent();
         // Keep the dialog inside the work area on small or scaled screens.
@@ -56,6 +60,7 @@ public partial class SettingsWindow : Window
         CheckUpdates = checkUpdates;
         FormatKey = formatKey;
         DarkTheme = darkTheme;
+        _downloadActive = downloadActive;
         FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         ApplyLanguage();
 
@@ -72,6 +77,140 @@ public partial class SettingsWindow : Window
             FolderTextBox.Focus();
             FolderTextBox.SelectAll();
         };
+    }
+
+    private async void EngineUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        BeginEngineOperation();
+        EngineStatusText.Announce(L["EngineChecking"]);
+        try
+        {
+            await WaitForDownloadsAsync(_engineCts?.Token ?? CancellationToken.None);
+            if (_engineCts?.IsCancellationRequested == true || !IsLoaded) return;
+            EngineStatusText.Announce(L["EngineDownloading"]);
+            var lastPct = -100;
+            var progress = new Progress<(long Received, long? Total)>(p =>
+            {
+                if (_engineCts?.IsCancellationRequested == true || !IsLoaded || p.Total is null || p.Total.Value <= 0) return;
+                var pct = (int)Math.Min(100, p.Received * 100 / p.Total.Value);
+                EngineStatusText.SetSilently(L.Format("EngineDownloadingPercent", pct));
+                if (pct >= lastPct + 25)
+                {
+                    lastPct = pct;
+                    EngineStatusText.RaiseLiveRegionChanged();
+                }
+            });
+            var result = await _engineService.UpdateLatestAsync(progress, _engineCts?.Token ?? CancellationToken.None);
+            if (_engineCts?.IsCancellationRequested == true || !IsLoaded) return;
+            EngineStatusText.Announce(L.Format("EngineUpdated", result.Version));
+            await RefreshEngineInfoAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineCanceled"]);
+        }
+        catch (YtDlpHashMismatchException ex)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L.Format("EngineHashMismatch", ex.Expected, ex.Actual));
+        }
+        catch (YtDlpChecksumMissingException)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineChecksumMissing"]);
+        }
+        catch
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineUpdateFailed"]);
+        }
+        finally
+        {
+            EndEngineOperation();
+        }
+    }
+
+    private async void EngineRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        BeginEngineOperation();
+        EngineStatusText.Announce(L["EngineRestoring"]);
+        try
+        {
+            await WaitForDownloadsAsync(_engineCts?.Token ?? CancellationToken.None);
+            if (_engineCts?.IsCancellationRequested == true || !IsLoaded) return;
+            await _engineService.RestorePreviousAsync(_engineCts?.Token ?? CancellationToken.None);
+            if (_engineCts?.IsCancellationRequested == true || !IsLoaded) return;
+            EngineStatusText.Announce(L["EngineRestored"]);
+            await RefreshEngineInfoAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineCanceled"]);
+        }
+        catch
+        {
+            if (IsLoaded) EngineStatusText.Announce(L["EngineRestoreFailed"]);
+        }
+        finally
+        {
+            EndEngineOperation();
+        }
+    }
+
+    private void EngineCancel_Click(object sender, RoutedEventArgs e)
+    {
+        try { _engineCts?.Cancel(); } catch { }
+    }
+
+    private async Task WaitForDownloadsAsync(CancellationToken ct)
+    {
+        if (_downloadActive == null) return;
+        if (!_downloadActive()) return;
+        EngineStatusText.Announce(L["EngineWaiting"]);
+        while (_downloadActive())
+        {
+            await Task.Delay(250, ct);
+        }
+    }
+
+    private async Task RefreshEngineInfoAsync()
+    {
+        var target = YtDlpEngineService.GetTargetPath();
+        EngineCurrentVersionText.Text = L["EngineCheckingVersion"];
+        try
+        {
+            var version = await YtDlpEngineService.GetCurrentVersionAsync(target);
+            EngineCurrentVersionText.Text = string.IsNullOrWhiteSpace(version) ? L["Missing"] : version;
+        }
+        catch
+        {
+            EngineCurrentVersionText.Text = L["Missing"];
+        }
+        var date = YtDlpEngineService.GetLastUpdateDate(target);
+        EngineLastUpdateText.Text = date.HasValue ? date.Value.ToLocalTime().ToString("yyyy-MM-dd") : L["EngineNever"];
+        EngineRestoreButton.IsEnabled = File.Exists(YtDlpEngineService.GetBackupPath(target));
+    }
+
+    private void BeginEngineOperation()
+    {
+        _busy = true;
+        _engineCts?.Cancel();
+        _engineCts?.Dispose();
+        _engineCts = new CancellationTokenSource();
+        SetUpdateButtonsEnabled(false);
+        EngineUpdateButton.IsEnabled = false;
+        EngineRestoreButton.IsEnabled = false;
+        EngineCancelButton.Visibility = Visibility.Visible;
+    }
+
+    private void EndEngineOperation()
+    {
+        _busy = false;
+        if (!IsLoaded) return;
+        SetUpdateButtonsEnabled(true);
+        EngineUpdateButton.IsEnabled = true;
+        EngineCancelButton.Visibility = Visibility.Collapsed;
+        var target = YtDlpEngineService.GetTargetPath();
+        EngineRestoreButton.IsEnabled = File.Exists(YtDlpEngineService.GetBackupPath(target));
     }
 
     private void SelectFormat(string key)
@@ -113,6 +252,13 @@ public partial class SettingsWindow : Window
         UpdateHashText.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(UpdateHashText, L["UpdateHashLabel"]);
         AutomationProperties.SetHelpText(UpdateHashText, L["UpdateUnsignedWarning"]);
+        SectionEngineTitle.Text = L["SectionEngine"];
+        EngineCurrentVersionLabel.Text = L["EngineCurrentVersion"];
+        EngineLastUpdateLabel.Text = L["EngineLastUpdate"];
+        EngineUpdateButton.Content = L["EngineUpdate"];
+        EngineRestoreButton.Content = L["EngineRestore"];
+        EngineCancelButton.Content = L["Cancel"];
+        EngineStatusText.SetSilently(L["EngineIdle"]);
         SectionComponentsTitle.Text = L["SectionComponents"];
         FFmpegLabel.Text = L["ComponentsFFmpeg"];
         YtDlpLabel.Text = L["ComponentsYtDlp"];
@@ -140,6 +286,7 @@ public partial class SettingsWindow : Window
         YtDlpPath.Text = ytDlp ?? "—";
 
         ComponentsNote.Text = L["FfmpegMissingNote"];
+        _ = RefreshEngineInfoAsync();
 
         AutomationProperties.SetName(LanguageCombo, L["SettingsLanguage"]);
         AutomationProperties.SetName(FormatCombo, L["SettingsFormat"]);
@@ -155,6 +302,9 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(OpenRepoButton, L["OpenRepo"] + " — " + AppInfo.GitHubUrl);
         AutomationProperties.SetName(SaveButton, L["Save"]);
         AutomationProperties.SetName(CancelButton, L["Cancel"]);
+        AutomationProperties.SetName(EngineUpdateButton, L["EngineUpdate"]);
+        AutomationProperties.SetName(EngineRestoreButton, L["EngineRestore"]);
+        AutomationProperties.SetName(EngineCancelButton, L["Cancel"]);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -342,6 +492,7 @@ public partial class SettingsWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         try { _updateCts?.Cancel(); _updateCts?.Dispose(); } catch { }
+        try { _engineCts?.Cancel(); _engineCts?.Dispose(); } catch { }
         base.OnClosed(e);
     }
 

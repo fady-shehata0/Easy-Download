@@ -105,6 +105,39 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Download engine -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="SectionEngineTitle" Style="{StaticResource SectionTitle}"/>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="EngineCurrentVersionLabel" Grid.Column="0" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock x:Name="EngineCurrentVersionText" Grid.Column="1" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="EngineLastUpdateLabel" Grid.Column="0" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock x:Name="EngineLastUpdateText" Grid.Column="1" Foreground="{DynamicResource TextBrush}"/>
+                        </Grid>
+                        <controls:LiveTextBlock x:Name="EngineStatusText" LiveSetting="Polite"
+                                                TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TextBrush}"
+                                                Margin="0,0,0,10"/>
+                        <WrapPanel Margin="-4,0,-4,0">
+                            <Button x:Name="EngineUpdateButton" Click="EngineUpdate_Click" Margin="4,4" MinWidth="0" Padding="16,9"/>
+                            <Button x:Name="EngineRestoreButton" Style="{StaticResource SecondaryButton}" Click="EngineRestore_Click"
+                                    Margin="4,4" MinWidth="0" Padding="14,8"/>
+                            <Button x:Name="EngineCancelButton" Style="{StaticResource SecondaryButton}" Click="EngineCancel_Click"
+                                    Margin="4,4" MinWidth="0" Padding="14,8" Visibility="Collapsed"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Components -->
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
