@@ -116,7 +116,8 @@ public partial class MainWindow : Window
     private void Window_Deactivated(object sender, EventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
-        IgnoreClipboardOffer();
+        _clipboardOfferUrl = "";
+        ClipboardBanner.Visibility = Visibility.Collapsed;
     }
 
     private void TryOfferClipboardLink()
@@ -132,20 +133,23 @@ public partial class MainWindow : Window
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(text) ||
-            !Uri.TryCreate(text, UriKind.Absolute, out var uri) ||
+        if (string.IsNullOrWhiteSpace(text)) return;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            StatusText.Announce(L["ClipboardNoValidUrl"]);
             return;
+        }
         if (_clipboardHandledUrls.Contains(text) || _clipboardUrlsAsked.Contains(text)) return;
 
         _clipboardOfferUrl = text;
         _clipboardUrlsAsked.Add(text);
         ClipboardBanner.Visibility = Visibility.Visible;
-        ClipboardBannerText.Text = "يوجد رابط في الحافظة";
-        UseClipboardLinkButton.Content = "استخدام الرابط";
-        AutomationProperties.SetName(ClipboardBannerText, "يوجد رابط في الحافظة");
-        AutomationProperties.SetName(UseClipboardLinkButton, "استخدام الرابط");
-        StatusText.Announce("يوجد رابط في الحافظة");
+        ClipboardBannerText.Text = L["ClipboardOfferText"];
+        UseClipboardLinkButton.Content = L["ClipboardUseButton"];
+        AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
+        AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
+        StatusText.Announce(L["ClipboardOfferText"]);
     }
 
     private void UseClipboardLinkButton_Click(object sender, RoutedEventArgs e)
@@ -169,6 +173,7 @@ public partial class MainWindow : Window
         _clipboardHandledUrls.Add(_clipboardOfferUrl);
         _clipboardOfferUrl = "";
         ClipboardBanner.Visibility = Visibility.Collapsed;
+        StatusText.Announce(L["ClipboardOfferIgnored"]);
         SaveSettings();
     }
 
@@ -208,6 +213,12 @@ public partial class MainWindow : Window
         HeaderTitle.Text = L["AppShortName"];
         HeaderTagline.Text = L["HeaderTagline"];
         HeaderVersion.Text = L.Format("VersionBadge", L["Version"]);
+
+        // Clipboard banner
+        ClipboardBannerText.Text = L["ClipboardOfferText"];
+        UseClipboardLinkButton.Content = L["ClipboardUseButton"];
+        AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
+        AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
 
         // Home
         HomeTitle.Text = L["HomeTitle"];
