@@ -232,7 +232,10 @@
                                 <!-- Error / extra info -->
                                 <TextBlock x:Name="DownloadError" Grid.Row="3" Text="{Binding Error}"
                                            Style="{StaticResource MutedText}" Foreground="{DynamicResource DangerBrush}"
-                                           Margin="4,14,4,0" VerticalAlignment="Top"/>
+                                           Margin="4,14,150,0" VerticalAlignment="Top"/>
+                                <Button x:Name="TechnicalDetailsButton" Grid.Row="3" HorizontalAlignment="Right"
+                                        Style="{StaticResource SecondaryButton}" Click="TechnicalDetailsButton_Click"
+                                        Margin="4,14,4,0" Visibility="Collapsed"/>
 
                                 <!-- Actions: only shown for the appropriate download state -->
                                 <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="-4,14,-4,0">

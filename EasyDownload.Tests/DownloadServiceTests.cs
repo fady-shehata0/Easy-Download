@@ -43,4 +43,29 @@ public sealed class DownloadServiceTests
         var args = DownloadService.BuildYtDlpArguments("audio", Ffmpeg, Url, Folder, "missing");
         Assert.Contains("ba[ext=m4a]/ba/b", args);
     }
+
+    [Theory]
+    [InlineData("ERROR: This video has been removed", "ErrorVideoDeleted")]
+    [InlineData("ERROR: This video is private", "ErrorPrivate")]
+    [InlineData("ERROR: This video is not available in your country", "ErrorGeoBlocked")]
+    [InlineData("ERROR: Sign in to confirm your age", "ErrorLoginRequired")]
+    [InlineData("ERROR: Unsupported URL", "ErrorBadUrl")]
+    [InlineData("ERROR: Connection reset by peer", "ErrorNetwork")]
+    [InlineData("ERROR: No space left on device", "ErrorDiskFull")]
+    [InlineData("ERROR: ffmpeg not found", "ErrorFfmpegMissing")]
+    [InlineData("ERROR: Requested format is not available", "ErrorFormatUnavailable")]
+    public void ErrorTranslator_KnownCases_ReturnsLocalizedKey(string raw, string expectedKey)
+    {
+        var localization = AppLocalization.Instance;
+        var oldLanguage = localization.Language;
+        try
+        {
+            localization.Language = AppLanguage.English;
+            Assert.Equal(localization[expectedKey], ErrorTranslator.Translate(raw, localization));
+        }
+        finally
+        {
+            localization.Language = oldLanguage;
+        }
+    }
 }

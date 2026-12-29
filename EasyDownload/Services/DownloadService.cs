@@ -45,6 +45,7 @@ public sealed class DownloadService
         job.Cts = new CancellationTokenSource();
         job.PauseRequested = false;
         job.Error = "";
+        job.TechnicalError = "";
         var ct = job.Cts.Token;
         try
         {
@@ -86,9 +87,12 @@ public sealed class DownloadService
         }
         catch (Exception ex)
         {
-            job.Error = ex.Message;
-            SetState(job, JobState.Failed, L["StatusFailed"] + ": " + ex.Message);
-            Notify(job, L.Format("FailedMsgDetail", job.Name, ex.Message));
+            var raw = ex is EngineException engine ? engine.TechnicalDetails : ex.Message;
+            job.TechnicalError = raw;
+            var friendly = ErrorTranslator.Translate(raw, L);
+            job.Error = friendly;
+            SetState(job, JobState.Failed, L["StatusFailed"] + ": " + friendly);
+            Notify(job, L.Format("FailedMsgDetail", job.Name, friendly));
         }
         finally
         {
@@ -517,7 +521,7 @@ public sealed class DownloadService
         {
             var detail = errors.LastOrDefault();
             if (string.IsNullOrWhiteSpace(detail)) detail = L["ExtractError"];
-            throw new InvalidOperationException(detail.Replace("ERROR:", "", StringComparison.OrdinalIgnoreCase).Trim());
+            throw new EngineException(detail);
         }
 
         if (!string.IsNullOrWhiteSpace(finalPath))
@@ -679,5 +683,10 @@ public sealed class DownloadService
     {
         if (ts.TotalHours >= 1) return ts.ToString(@"h\:mm\:ss");
         return ts.ToString(@"m\:ss");
+    }
+
+    private sealed class EngineException(string technicalDetails) : Exception(technicalDetails)
+    {
+        public string TechnicalDetails { get; } = technicalDetails;
     }
 }

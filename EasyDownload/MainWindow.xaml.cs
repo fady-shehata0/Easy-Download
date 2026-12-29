@@ -159,11 +159,13 @@ public partial class MainWindow : Window
         CancelButton.Content = L["CancelDownload"];
         BackHomeButton.Content = L["BackToHome"];
         OpenFolderButton.Content = L["OpenFolder"];
+        TechnicalDetailsButton.Content = L["TechnicalDetails"];
         AutomationProperties.SetName(PauseButton, L["PauseDownload"]);
         AutomationProperties.SetName(ResumeButton, L["ResumeDownload"]);
         AutomationProperties.SetName(CancelButton, L["CancelDownload"]);
         AutomationProperties.SetName(BackHomeButton, L["BackToHome"]);
         AutomationProperties.SetName(OpenFolderButton, L["OpenFolder"]);
+        AutomationProperties.SetName(TechnicalDetailsButton, L["TechnicalDetails"]);
         UpdateDownloadActions();
 
         // List panel
@@ -294,6 +296,8 @@ public partial class MainWindow : Window
         CancelButton.Visibility = (state == JobState.Downloading || state == JobState.Resolving || state == JobState.Paused || state == JobState.Queued) ? Visibility.Visible : Visibility.Collapsed;
         OpenFolderButton.Visibility = state == JobState.Completed ? Visibility.Visible : Visibility.Collapsed;
         BackHomeButton.Visibility = Visibility.Visible;
+        TechnicalDetailsButton.Visibility = state == JobState.Failed && !string.IsNullOrWhiteSpace(_selectedJob.TechnicalError)
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetListVisible(bool visible)
@@ -304,6 +308,15 @@ public partial class MainWindow : Window
         {
             FocusJobItem();
         }
+
+    }
+
+    private void TechnicalDetailsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var job = _selectedJob;
+        if (job == null || string.IsNullOrWhiteSpace(job.TechnicalError)) return;
+        var window = new Views.TechnicalDetailsWindow(job.TechnicalError) { Owner = this };
+        window.ShowDialog();
     }
 
     /// <summary>

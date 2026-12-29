@@ -19,6 +19,7 @@ public sealed class DownloadJob : INotifyPropertyChanged
     private string _outputFolder = "";
     private string _filePath = "";
     private string _error = "";
+    private string _technicalError = "";
     private string _formatKey = "best";
     private string _formatLabel = "";
     private long _bytesReceived;
@@ -37,6 +38,7 @@ public sealed class DownloadJob : INotifyPropertyChanged
     public string OutputFolder { get => _outputFolder; set => Set(ref _outputFolder, value); }
     public string FilePath { get => _filePath; set => Set(ref _filePath, value); }
     public string Error { get => _error; set => Set(ref _error, value); }
+    public string TechnicalError { get => _technicalError; set => Set(ref _technicalError, value); }
     public string FormatKey { get => _formatKey; set => Set(ref _formatKey, value); }
     public string FormatLabel { get => _formatLabel; set => Set(ref _formatLabel, value); }
     public long BytesReceived { get => _bytesReceived; set => Set(ref _bytesReceived, value); }
