@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     private bool _keepHistory = true;
     private bool _checkUpdates = true;
     private bool _clipboardLinkCapture = true;
+    private bool _welcomeCompleted;
     private bool _isListOpen;
     private bool _suppressSelection;
     private bool _isUpdatingFormat;
@@ -95,6 +96,8 @@ public partial class MainWindow : Window
         LoadHistory();
         ThemeService.Apply(_isDarkTheme);
         ApplyLanguage();
+        if (!_welcomeCompleted)
+            ShowWelcome();
         ApplyZoom(_zoom, announce: false);
         ShowHome(focusUrl: true);
         RefreshGlobalStatus(announce: false);
@@ -1051,6 +1054,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ShowWelcome()
+    {
+        var welcome = new WelcomeWindow(L.Language) { Owner = this };
+        welcome.ShowDialog();
+        L.Language = welcome.SelectedLanguage;
+        ApplyLanguage();
+        _welcomeCompleted = true;
+        SaveSettings();
+    }
+
     // ---------------------------------------------------------------------
     // Updates and developer links
     // ---------------------------------------------------------------------
@@ -1470,6 +1483,7 @@ public partial class MainWindow : Window
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path));
                 if (s != null)
                 {
+                    _welcomeCompleted = s.FirstRunCompleted ?? true;
                     if (!string.IsNullOrWhiteSpace(s.Folder)) _downloadFolder = s.Folder;
                     if (s.Language == "en") L.Language = AppLanguage.English;
                     else if (s.Language == "ar") L.Language = AppLanguage.Arabic;
@@ -1485,6 +1499,10 @@ public partial class MainWindow : Window
                         foreach (var url in s.ClipboardHandledUrls)
                             if (!string.IsNullOrWhiteSpace(url)) _clipboardHandledUrls.Add(url);
                 }
+            }
+            else
+            {
+                _welcomeCompleted = false;
             }
         }
         catch { }
@@ -1508,7 +1526,8 @@ public partial class MainWindow : Window
                 Format = _formatKey,
                 Zoom = _zoom,
                 DarkTheme = _isDarkTheme,
-                ClipboardHandledUrls = _clipboardHandledUrls.ToList()
+                ClipboardHandledUrls = _clipboardHandledUrls.ToList(),
+                FirstRunCompleted = _welcomeCompleted
             };
             File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -1565,5 +1584,6 @@ public partial class MainWindow : Window
         public double? Zoom { get; set; }
         public bool? DarkTheme { get; set; }
         public List<string>? ClipboardHandledUrls { get; set; }
+        public bool? FirstRunCompleted { get; set; }
     }
 }

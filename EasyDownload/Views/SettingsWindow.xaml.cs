@@ -20,6 +20,7 @@ public partial class SettingsWindow : Window
     private CancellationTokenSource? _engineCts;
     private UpdateInfo? _lastUpdate;
     private bool _busy;
+    private readonly AppLanguage _originalLanguage;
 
     private static readonly (string Key, string LocKey)[] FormatOptions =
     {
@@ -55,6 +56,7 @@ public partial class SettingsWindow : Window
         if (Width > MaxWidth) Width = MaxWidth;
 
         SelectedLanguage = language;
+        _originalLanguage = language;
         FolderPath = folder;
         AutoStart = autoStart;
         KeepHistory = keepHistory;
@@ -301,6 +303,8 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(KeepHistoryCheck, L["SettingsKeepHistory"]);
         AutomationProperties.SetName(CheckUpdatesCheck, L["SettingsCheckUpdates"]);
         AutomationProperties.SetName(ClipboardLinkCaptureCheck, L["SettingsClipboardLinkCapture"]);
+        ShowWelcomeButton.Content = L["SettingsShowWelcome"];
+        AutomationProperties.SetName(ShowWelcomeButton, L["SettingsShowWelcome"]);
         AutomationProperties.SetName(CheckUpdatesButton, L["CheckNow"]);
         AutomationProperties.SetName(DownloadUpdateButton, L["DownloadUpdate"]);
         AutomationProperties.SetName(OpenReleasesButton, L["OpenReleases"]);
@@ -317,6 +321,7 @@ public partial class SettingsWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            L.Language = _originalLanguage;
             DialogResult = false;
         }
     }
@@ -496,6 +501,8 @@ public partial class SettingsWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (DialogResult != true)
+            L.Language = _originalLanguage;
         try { _updateCts?.Cancel(); _updateCts?.Dispose(); } catch { }
         try { _engineCts?.Cancel(); _engineCts?.Dispose(); } catch { }
         base.OnClosed(e);
@@ -533,6 +540,15 @@ public partial class SettingsWindow : Window
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        L.Language = _originalLanguage;
         DialogResult = false;
+    }
+
+    private void ShowWelcome_Click(object sender, RoutedEventArgs e)
+    {
+        var language = LanguageCombo.SelectedIndex == 0 ? AppLanguage.Arabic : AppLanguage.English;
+        var welcome = new WelcomeWindow(language) { Owner = this };
+        welcome.ShowDialog();
+        LanguageCombo.SelectedIndex = welcome.SelectedLanguage == AppLanguage.Arabic ? 0 : 1;
     }
 }

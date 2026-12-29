@@ -1,0 +1,63 @@
+<Window x:Class="EasyDownload.Views.WelcomeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Welcome" Width="720" Height="720" MinHeight="620" MinWidth="620"
+        Icon="/Assets/app.ico"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Loaded="Window_Loaded" PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" Padding="24,18">
+            <TextBlock x:Name="WelcomeTitle" Foreground="White" FontSize="26" FontWeight="Bold"
+                       Focusable="True" AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.Name="Welcome"/>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrushSoft}"
+                BorderThickness="0,1,0,0" Padding="18,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="EscHint" Grid.Column="0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="LanguageLabel" Grid.Column="1" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextBrush}" Margin="12,0,8,0"/>
+                <ComboBox x:Name="LanguageCombo" Grid.Column="2" Width="145" SelectionChanged="LanguageCombo_SelectionChanged"
+                          AutomationProperties.Name="Language">
+                    <ComboBoxItem Content="العربية" Tag="ar"/>
+                    <ComboBoxItem Content="English" Tag="en"/>
+                </ComboBox>
+            </Grid>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,18">
+            <StackPanel>
+                <TextBlock x:Name="Description1" FontSize="16" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <TextBlock x:Name="Description2" FontSize="16" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,18"/>
+                <TextBlock x:Name="StepsHeader" FontSize="18" FontWeight="Bold"
+                           Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
+                <TextBlock x:Name="Step1" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,7"/>
+                <TextBlock x:Name="Step2" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,7"/>
+                <TextBlock x:Name="Step3" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,18"/>
+                <TextBlock x:Name="ShortcutsHeader" FontSize="18" FontWeight="Bold"
+                           Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
+                <TextBlock x:Name="ShortcutHelp" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,5"/>
+                <TextBlock x:Name="ShortcutMenu" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,5"/>
+                <TextBlock x:Name="ShortcutStatus" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,5"/>
+                <TextBlock x:Name="ShortcutSide" FontSize="14" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,18"/>
+                <Button x:Name="StartButton" Click="Start_Click" IsDefault="True"
+                        HorizontalAlignment="Right" MinWidth="150"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

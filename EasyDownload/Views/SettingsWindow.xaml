@@ -56,6 +56,8 @@
                         </Grid>
                         <CheckBox x:Name="ThemeCheck" Margin="0,16,0,0" Foreground="{DynamicResource TextBrush}"/>
                         <CheckBox x:Name="ClipboardLinkCaptureCheck" Margin="0,10,0,0" Foreground="{DynamicResource TextBrush}"/>
+                        <Button x:Name="ShowWelcomeButton" Style="{StaticResource SecondaryButton}"
+                                Click="ShowWelcome_Click" HorizontalAlignment="Left" Margin="0,14,0,0"/>
                     </StackPanel>
                 </Border>
 
