@@ -26,13 +26,15 @@ $versionCode = ($major * 1000000) + ($minor * 1000) + $patch
 Write-Host "Android version: $version (versionCode $versionCode)"
 
 $temporaryKeyStore = $null
+$output = Join-Path $PSScriptRoot $OutputDirectory
+New-Item -ItemType Directory -Force -Path $output | Out-Null
 $buildArguments = @(
-    "build"
-    $project
-    "-c"
-    $Configuration
-    "--no-restore"
-    "-p:AndroidPackageFormat=apk"
+    "build",
+    $project,
+    "-c",
+    $Configuration,
+    "--no-restore",
+    "-p:AndroidPackageFormat=apk",
     "-p:ApplicationVersion=$versionCode"
 )
 
@@ -79,25 +81,29 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Android restore failed."
     }
-    dotnet @buildArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Android build failed."
-    }
+    foreach ($runtime in @(
+        @{ Runtime = "android-arm64"; Abi = "arm64-v8a" },
+        @{ Runtime = "android-x64"; Abi = "x86_64" }
+    )) {
+        $runtimeArguments = $buildArguments + "-r" + $runtime.Runtime
+        dotnet @runtimeArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Android build failed for $($runtime.Abi)."
+        }
 
-    $packageRoot = Join-Path $PSScriptRoot "EasyDownload.Android\bin\$Configuration\net10.0-android"
-    $source = Get-ChildItem -LiteralPath $packageRoot -File -Filter "*-Signed.apk" |
-        Sort-Object LastWriteTimeUtc -Descending |
-        Select-Object -First 1
-    if ($null -eq $source) {
-        throw "The signed APK was not produced."
-    }
+        $packageRoot = Join-Path $PSScriptRoot "EasyDownload.Android\bin\$Configuration\net10.0-android\$($runtime.Runtime)"
+        $source = Get-ChildItem -LiteralPath $packageRoot -File -Filter "*-Signed.apk" |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -First 1
+        if ($null -eq $source) {
+            throw "The signed $($runtime.Abi) APK was not produced."
+        }
 
-    $output = Join-Path $PSScriptRoot $OutputDirectory
-    New-Item -ItemType Directory -Force -Path $output | Out-Null
-    $destination = Join-Path $output "EasyDownload-Android-$version.apk"
-    Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
-    $sizeMb = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
-    Write-Host "Android APK: $destination ($sizeMb MB)"
+        $destination = Join-Path $output "EasyDownload-Android-$version-$($runtime.Abi).apk"
+        Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
+        $sizeMb = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
+        Write-Host "Android APK: $destination ($sizeMb MB)"
+    }
 }
 finally {
     if ($null -ne $temporaryKeyStore -and (Test-Path -LiteralPath $temporaryKeyStore)) {

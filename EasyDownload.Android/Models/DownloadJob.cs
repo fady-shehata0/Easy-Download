@@ -27,6 +27,9 @@ public sealed class DownloadJob
     public string TemporaryPath { get; set; } = "";
     public string PublicUri { get; set; } = "";
     public string MimeType { get; set; } = "";
+    public string FormatKey { get; set; } = "best";
+    public string EngineProcessId { get; set; } = "";
+    public bool IsMediaDownload { get; set; }
     public string Error { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public CancellationTokenSource? Cancellation { get; set; }

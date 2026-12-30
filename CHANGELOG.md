@@ -1,5 +1,14 @@
 # سجل التغييرات | Changelog
 
+## 2.3.0 — 2026-12-30
+
+### Android professional workspace
+- Added four-tab navigation for Home, Downloads, Settings, and More.
+- Integrated yt-dlp plus FFmpeg for video/audio downloads from 1000+ sites, including quality selection and in-app engine updates.
+- Added rich settings for language, custom Downloads subfolder, default format, visual mode, large text, button descriptions and app updates.
+- Added file management for opening, sharing and deleting completed files, including long-press actions.
+- Split release APKs by ABI to keep Python/FFmpeg support practical for device installation.
+
 ## 2.2.1 — 2026-12-30
 
 ### Android

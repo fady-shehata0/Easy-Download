@@ -7,4 +7,5 @@
     <color name="text_primary">#17212B</color>
     <color name="text_muted">#61707E</color>
     <color name="status_background">#EAF3F9</color>
+    <color name="app_background_dark">#101820</color>
 </resources>

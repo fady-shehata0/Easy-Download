@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Android.Content;
+using Android.OS;
 
 namespace EasyDownload.Mobile.Services;
 
@@ -45,8 +46,15 @@ public sealed class AppUpdateService
         if (releaseCode <= currentCode)
             return null;
 
+        var preferredAbi = Build.SupportedAbis?.FirstOrDefault() ?? "arm64-v8a";
+        var abiName = preferredAbi.Contains("x86", StringComparison.OrdinalIgnoreCase)
+            ? "x86_64"
+            : "arm64-v8a";
         var apk = release.Assets.FirstOrDefault(asset =>
-            asset.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase));
+                     asset.Name.Contains(abiName, StringComparison.OrdinalIgnoreCase) &&
+                     asset.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                 ?? release.Assets.FirstOrDefault(asset =>
+                     asset.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase));
         return apk is null
             ? null
             : new AppUpdateInfo(release.TagName.TrimStart('v'), releaseCode, apk.BrowserDownloadUrl);

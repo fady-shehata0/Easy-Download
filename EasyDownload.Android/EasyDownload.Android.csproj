@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.fadyshehata.easydownload</ApplicationId>
-    <ApplicationDisplayVersion>2.2.1</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>2.3.0</ApplicationDisplayVersion>
     <ApplicationTitle>Easy Download</ApplicationTitle>
     <RootNamespace>EasyDownload.Mobile</RootNamespace>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
@@ -15,4 +15,7 @@
     <RunAOTCompilation>false</RunAOTCompilation>
     <TrimMode>full</TrimMode>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EasyDownload.YtDlp.Binding\EasyDownload.YtDlp.Binding.csproj" />
+  </ItemGroup>
 </Project>

@@ -11,6 +11,7 @@ public sealed class DownloadCoordinator
     private static readonly object Sync = new();
     private readonly Context _context;
     private readonly DirectDownloadService _service;
+    private readonly MediaDownloadService _mediaService;
     private readonly SemaphoreSlim _queueGate = new(1, 1);
     private readonly string _statePath;
     private readonly string _historyPath;
@@ -26,7 +27,9 @@ public sealed class DownloadCoordinator
     {
         _context = context.ApplicationContext ?? context;
         _service = new DirectDownloadService(_context);
+        _mediaService = new MediaDownloadService(_context);
         _service.ProgressChanged += OnJobProgress;
+        _mediaService.ProgressChanged += OnJobProgress;
         _statePath = Path.Combine(_context.FilesDir!.AbsolutePath, "queue.json");
         _historyPath = Path.Combine(_context.FilesDir!.AbsolutePath, "history.json");
         _jobs.AddRange(LoadQueue().Select(ToJob));
@@ -75,13 +78,41 @@ public sealed class DownloadCoordinator
 
     public void FlushPersistence() => PersistIfDirty();
 
-    public void Enqueue(string url)
+    public bool DeleteHistoryEntry(HistoryEntry entry)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(entry.PublicUri))
+            {
+                var deleted = _context.ContentResolver!.Delete(
+                    global::Android.Net.Uri.Parse(entry.PublicUri),
+                    null,
+                    null);
+                if (deleted == 0)
+                    return false;
+            }
+            lock (_collectionSync)
+                _history.Remove(entry);
+            SaveHistory();
+            CollectionChanged?.Invoke();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", $"Delete history entry failed: {ex}");
+            return false;
+        }
+    }
+
+    public void Enqueue(string url, string format)
     {
         var suggestedName = Path.GetFileName(new Uri(url).AbsolutePath);
         var job = new DownloadJob
         {
             Url = url,
             Name = string.IsNullOrWhiteSpace(suggestedName) ? "download" : suggestedName,
+            FormatKey = format,
+            IsMediaDownload = DownloadUrlClassifier.IsMedia(url),
             State = JobState.Queued,
             Status = "في الانتظار / Queued"
         };
@@ -96,6 +127,8 @@ public sealed class DownloadCoordinator
     {
         if (job.State is not (JobState.Queued or JobState.Resolving or JobState.Downloading)) return;
         job.Cancellation?.Cancel();
+        if (job.IsMediaDownload)
+            _mediaService.Cancel(job);
         job.State = JobState.Paused;
         job.Status = "متوقف مؤقتاً / Paused";
         _lastStates[job.Id] = job.State;
@@ -143,7 +176,10 @@ public sealed class DownloadCoordinator
                 job.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
                 try
                 {
-                    await _service.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
+                    if (job.IsMediaDownload)
+                        await _mediaService.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
+                    else
+                        await _service.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
                     AddHistory(job);
                     lock (_collectionSync)
                         _jobs.Remove(job);
@@ -245,6 +281,9 @@ public sealed class DownloadCoordinator
                     TemporaryPath = job.TemporaryPath,
                     PublicUri = job.PublicUri,
                     MimeType = job.MimeType,
+                    FormatKey = job.FormatKey,
+                    IsMediaDownload = job.IsMediaDownload,
+                    EngineProcessId = job.EngineProcessId,
                     Error = job.Error,
                     CreatedAt = job.CreatedAt
                 })
@@ -344,6 +383,8 @@ public sealed class DownloadCoordinator
         TemporaryPath = value.TemporaryPath,
         PublicUri = value.PublicUri,
         MimeType = value.MimeType,
+        FormatKey = value.FormatKey,
+        IsMediaDownload = value.IsMediaDownload,
         Error = value.Error,
         CreatedAt = value.CreatedAt
     };
@@ -377,6 +418,9 @@ public sealed class PersistedDownloadJob
     public string TemporaryPath { get; set; } = "";
     public string PublicUri { get; set; } = "";
     public string MimeType { get; set; } = "";
+    public string FormatKey { get; set; } = "best";
+    public string EngineProcessId { get; set; } = "";
+    public bool IsMediaDownload { get; set; }
     public string Error { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
@@ -389,3 +433,13 @@ public sealed class PersistedHistory
 [JsonSerializable(typeof(PersistedQueue))]
 [JsonSerializable(typeof(PersistedHistory))]
 internal sealed partial class MobileJsonContext : JsonSerializerContext;
+
+static class DownloadUrlClassifier
+{
+    public static bool IsMedia(string url)
+    {
+        var directExtensions = new[] { ".mp4", ".mp3", ".m4a", ".wav", ".webm", ".zip", ".rar", ".7z", ".pdf", ".apk", ".jpg", ".png", ".iso", ".txt" };
+        var uri = new Uri(url);
+        return !directExtensions.Contains(Path.GetExtension(uri.AbsolutePath), StringComparer.OrdinalIgnoreCase);
+    }
+}

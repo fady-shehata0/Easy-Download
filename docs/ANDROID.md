@@ -1,6 +1,6 @@
 # Easy Download for Android
 
-The `EasyDownload.Android` project is a compact native .NET for Android build.
+The `EasyDownload.Android` project is a full-featured native .NET for Android build.
 It keeps the Windows application's visual hierarchy, Arabic/English layout,
 download queue, progress, history, and accessibility-oriented live status
 announcements.
@@ -12,15 +12,17 @@ announcements.
 - HTTP Range resume using a private partial file.
 - Scoped Storage export to `Downloads/EasyDownload`.
 - Arabic and English resources with RTL/LTR support.
-- Download history and file sharing.
-- No Python runtime, `yt-dlp`, FFmpeg, or third-party UI packages.
+- Bottom navigation for Home, Downloads, Settings, and More.
+- yt-dlp and FFmpeg media extraction for more than 1000 sites.
+- Video/audio quality selection and in-app stable yt-dlp engine updates.
+- Downloaded-file open, share, delete, and long-press actions.
+- Rich language, folder, quality, theme, large-text and accessibility settings.
 
-## Deliberate size trade-off
+## Size trade-off
 
-Media-site extraction is intentionally not bundled in the first Android build.
-The Windows `yt-dlp.exe` cannot run on Android, while an embedded Python/yt-dlp
-and FFmpeg solution would substantially increase the APK. Direct file downloads
-remain fully available in the compact build.
+Android media-site extraction requires an embedded Python runtime and FFmpeg.
+The release script builds separate arm64-v8a and x86_64 APKs, so each device
+receives only one native runtime instead of a universal APK containing both.
 
 ## Build
 
@@ -31,7 +33,10 @@ dotnet workload install android
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-The APK is written to `dist\android\EasyDownload-Android-2.2.1.apk`.
+The build writes ABI-specific APKs:
+
+- `dist\android\EasyDownload-Android-2.3.0-arm64-v8a.apk`
+- `dist\android\EasyDownload-Android-2.3.0-x86_64.apk`
 
 ## Stable signing
 
@@ -48,6 +53,7 @@ inside the repository is rejected.
 
 The Android `versionCode` is calculated from `ApplicationDisplayVersion` as
 `major * 1,000,000 + minor * 1,000 + patch`, so `2.2.1` becomes `2002001`.
+The same calculation makes `2.3.0` become `2003000`.
 
 `build-android.ps1 -AllowDebugSigning` is intended only for local development;
 GitHub Actions never uses that switch.

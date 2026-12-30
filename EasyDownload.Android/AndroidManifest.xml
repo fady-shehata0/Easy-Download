@@ -5,6 +5,8 @@
       android:icon="@mipmap/appicon"
       android:label="@string/app_name"
       android:roundIcon="@mipmap/appicon_round"
+      android:extractNativeLibs="true"
+      android:requestLegacyExternalStorage="true"
       android:supportsRtl="true"
       android:usesCleartextTraffic="false">
   </application>

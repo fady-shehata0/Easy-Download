@@ -1,4 +1,5 @@
 using Android.Content;
+using Android.Media;
 using Android.OS;
 using Android.Provider;
 using Environment = Android.OS.Environment;
@@ -9,6 +10,45 @@ public sealed record StoredFile(string Uri, string MimeType);
 
 public sealed class AndroidFileStore(Context context)
 {
+    public static string GetPublicUri(Context context, string path, string mimeType)
+    {
+        if (Build.VERSION.SdkInt < BuildVersionCodes.Q)
+            return (global::Android.Net.Uri.FromFile(new Java.IO.File(path))?.ToString()
+                    ?? throw new IOException("تعذر إنشاء رابط الملف."))!;
+
+        const string idColumn = "_id";
+        var projection = new[] { idColumn };
+        const string selection = "_data=?";
+        var selectionArgs = new[] { path };
+        using var cursor = context.ContentResolver!.Query(
+            MediaStore.Downloads.ExternalContentUri,
+            projection,
+            selection,
+            selectionArgs,
+            null);
+        if (cursor?.MoveToFirst() == true)
+        {
+            var column = cursor.GetColumnIndex(idColumn);
+            var id = cursor.GetLong(column);
+            var contentUri = MediaStore.Downloads.ExternalContentUri
+                ?? throw new IOException("تعذر الوصول إلى ملفات التنزيل.");
+            return ContentUris.WithAppendedId(contentUri, id).ToString()
+                ?? throw new IOException("تعذر إنشاء رابط الملف.");
+        }
+
+        using var completed = new ManualResetEventSlim();
+        global::Android.Net.Uri? scannedUri = null;
+        var listener = new ScanCompleted((_, uri) =>
+        {
+            scannedUri = uri;
+            completed.Set();
+        });
+        MediaScannerConnection.ScanFile(context, [path], [mimeType], listener);
+        completed.Wait(TimeSpan.FromSeconds(5));
+        return scannedUri?.ToString()
+            ?? throw new IOException("تعذر إدراج الملف في مكتبة الوسائط.");
+    }
+
     public async Task<StoredFile> PublishAsync(string sourcePath, string displayName, string mimeType, CancellationToken ct)
     {
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
@@ -16,7 +56,7 @@ public sealed class AndroidFileStore(Context context)
 
         var folder = Path.Combine(
             Environment.GetExternalStoragePublicDirectory(Environment.DirectoryDownloads)!.AbsolutePath,
-            "EasyDownload");
+            AppPreferences.GetDownloadFolder(context));
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, EnsureUniqueName(folder, displayName));
         await using var input = File.OpenRead(sourcePath);
@@ -38,7 +78,9 @@ public sealed class AndroidFileStore(Context context)
         var values = new ContentValues();
         values.Put(MediaStore.IMediaColumns.DisplayName, displayName);
         values.Put(MediaStore.IMediaColumns.MimeType, mimeType);
-        values.Put(MediaStore.IMediaColumns.RelativePath, Environment.DirectoryDownloads + "/EasyDownload");
+        values.Put(
+            MediaStore.IMediaColumns.RelativePath,
+            Environment.DirectoryDownloads + "/" + AppPreferences.GetDownloadFolder(context));
         values.Put(MediaStore.IMediaColumns.IsPending, 1);
 
         var resolver = context.ContentResolver!;
@@ -75,5 +117,12 @@ public sealed class AndroidFileStore(Context context)
         do candidate = Path.Combine(folder, $"{stem} ({index++}){extension}");
         while (File.Exists(candidate));
         return Path.GetFileName(candidate);
+    }
+
+    private sealed class ScanCompleted(Action<string?, global::Android.Net.Uri?> action)
+        : Java.Lang.Object, MediaScannerConnection.IOnScanCompletedListener
+    {
+        public void OnScanCompleted(string? path, global::Android.Net.Uri? uri) =>
+            action(path, uri);
     }
 }

@@ -123,5 +123,7 @@ flowchart LR
 - Release `versionCode` is derived by `build-android.ps1`. GitHub Actions signs
   with a persistent keystore secret stored only in runner temporary storage.
 - The initial Android target supports direct files only. Python, yt-dlp and
-  FFmpeg are deliberately excluded from the APK to keep it compact; media-site
-  extraction remains in the Windows application.
+  FFmpeg are supplied by the `EasyDownload.YtDlp.Binding` project. The binding
+  exposes progress, cancellation, version queries and stable engine updates.
+- Release builds are split by ABI so Python, yt-dlp and FFmpeg ship once per
+  device rather than in a universal package containing both native runtimes.
