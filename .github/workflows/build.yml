@@ -103,7 +103,7 @@ jobs:
           $version | Out-File -Encoding utf8 "release-assets\version.txt"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: EasyDownload-Windows
           path: release-assets/*
@@ -111,7 +111,7 @@ jobs:
 
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-coverage
           path: '**/TestResults/**/coverage.cobertura.xml'
@@ -137,7 +137,7 @@ jobs:
         run: ./build-android.ps1
 
       - name: Upload Android artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: EasyDownload-Android
           path: dist/android/*.apk
