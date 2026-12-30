@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Android.Content;
@@ -19,9 +20,10 @@ public sealed class DownloadCoordinator
     private readonly object _collectionSync = new();
     private readonly List<DownloadJob> _jobs = [];
     private readonly List<HistoryEntry> _history = [];
-    private readonly Dictionary<Guid, JobState> _lastStates = [];
+    private readonly ConcurrentDictionary<Guid, JobState> _lastStates = [];
     private readonly Timer _persistenceTimer;
     private readonly object _persistenceSync = new();
+    private int _interrupted;
     private volatile bool _persistenceDirty;
 
     private DownloadCoordinator(Context context)
@@ -33,11 +35,13 @@ public sealed class DownloadCoordinator
         _mediaService.ProgressChanged += OnJobProgress;
         _statePath = Path.Combine(_context.FilesDir!.AbsolutePath, "queue.json");
         _historyPath = Path.Combine(_context.FilesDir!.AbsolutePath, "history.json");
-        _jobs.AddRange(LoadQueue().Select(ToJob));
+        _jobs.AddRange(LoadQueue().Select(ToJob).Where(job => job.State != JobState.Completed));
         foreach (var job in _jobs.Where(job => job.State is JobState.Resolving or JobState.Downloading))
         {
             job.State = JobState.Paused;
             job.Status = "متوقف مؤقتاً / Paused";
+            job.Error = _context.GetString(Resource.String.interrupted_job);
+            _interrupted++;
         }
         _history.AddRange(LoadHistory());
         foreach (var job in _jobs)
@@ -79,6 +83,18 @@ public sealed class DownloadCoordinator
     }
     public event Action<DownloadJob>? JobChanged;
     public event Action? CollectionChanged;
+
+    public bool HasQueuedJobs
+    {
+        get
+        {
+            lock (_collectionSync)
+                return _jobs.Any(job => job.State == JobState.Queued);
+        }
+    }
+
+    /// <summary>Number of downloads stopped by the previous process ending, reported only once.</summary>
+    public int TakeInterruptedCount() => Interlocked.Exchange(ref _interrupted, 0);
 
     public void FlushPersistence() => PersistIfDirty();
 
@@ -130,11 +146,9 @@ public sealed class DownloadCoordinator
     public void Pause(DownloadJob job)
     {
         if (job.State is not (JobState.Queued or JobState.Resolving or JobState.Downloading)) return;
-        job.Cancellation?.Cancel();
-        if (job.IsMediaDownload)
-            _mediaService.Cancel(job);
         job.State = JobState.Paused;
         job.Status = "متوقف مؤقتاً / Paused";
+        CancelRun(job);
         _lastStates[job.Id] = job.State;
         PersistImmediate();
         JobChanged?.Invoke(job);
@@ -153,16 +167,30 @@ public sealed class DownloadCoordinator
 
     public void Cancel(DownloadJob job)
     {
-        job.Cancellation?.Cancel();
         job.State = JobState.Canceled;
         job.Status = "ملغى / Canceled";
+        CancelRun(job);
         DeleteTemporary(job.TemporaryPath);
         AddHistory(job);
         lock (_collectionSync)
             _jobs.Remove(job);
-        _lastStates.Remove(job.Id);
+        _lastStates.TryRemove(job.Id, out _);
         PersistImmediate();
         CollectionChanged?.Invoke();
+    }
+
+    private void CancelRun(DownloadJob job)
+    {
+        try
+        {
+            job.Cancellation?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The run finished between the button press and this call.
+        }
+        if (job.IsMediaDownload)
+            _mediaService.Cancel(job);
     }
 
     private static void DeleteTemporary(string path)
@@ -182,7 +210,8 @@ public sealed class DownloadCoordinator
 
     public async Task ProcessQueueAsync(CancellationToken serviceToken)
     {
-        if (!await _queueGate.WaitAsync(0, serviceToken).ConfigureAwait(false)) return;
+        // Waits rather than skipping so a restarted service cannot strand jobs behind a run that is stopping.
+        await _queueGate.WaitAsync(serviceToken).ConfigureAwait(false);
         try
         {
             while (!serviceToken.IsCancellationRequested)
@@ -191,27 +220,32 @@ public sealed class DownloadCoordinator
                 lock (_collectionSync)
                     job = _jobs.FirstOrDefault(item => item.State == JobState.Queued);
                 if (job is null) return;
-                job.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
+                var run = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
+                var runToken = run.Token;
+                job.Cancellation = run;
                 try
                 {
                     if (job.IsMediaDownload)
-                        await _mediaService.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
+                        await _mediaService.RunAsync(job, runToken).ConfigureAwait(false);
                     else
-                        await _service.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
+                        await _service.RunAsync(job, runToken).ConfigureAwait(false);
                     AddHistory(job);
                     lock (_collectionSync)
                         _jobs.Remove(job);
-                    _lastStates.Remove(job.Id);
+                    _lastStates.TryRemove(job.Id, out _);
                     PersistImmediate();
                     CollectionChanged?.Invoke();
                 }
-                catch (OperationCanceledException) when (job.State is JobState.Paused or JobState.Canceled)
+                // Stopping a run can surface as any exception, so the token decides, not the exception type.
+                // A job the user already resumed stays Queued and runs again.
+                catch (Exception) when (runToken.IsCancellationRequested)
                 {
-                }
-                catch (OperationCanceledException) when (serviceToken.IsCancellationRequested)
-                {
-                    job.State = JobState.Paused;
-                    job.Status = "متوقف مؤقتاً / Paused";
+                    if (serviceToken.IsCancellationRequested &&
+                        job.State is JobState.Resolving or JobState.Downloading)
+                    {
+                        job.State = JobState.Paused;
+                        job.Status = "متوقف مؤقتاً / Paused";
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -223,8 +257,11 @@ public sealed class DownloadCoordinator
                 }
                 finally
                 {
-                    job.Cancellation?.Dispose();
                     job.Cancellation = null;
+                    run.Dispose();
+                    // yt-dlp can write after Cancel() already removed its folder.
+                    if (job.State == JobState.Canceled)
+                        DeleteTemporary(job.TemporaryPath);
                     PersistImmediate();
                     JobChanged?.Invoke(job);
                 }
@@ -278,38 +315,36 @@ public sealed class DownloadCoordinator
 
     private void PersistImmediate()
     {
-        List<DownloadJob> jobs;
-        lock (_collectionSync)
-            jobs = _jobs.ToList();
-        var state = new PersistedQueue
-        {
-            Jobs = jobs.Where(job => job.State != JobState.Canceled)
-                .Select(job => new PersistedDownloadJob
-                {
-                    Id = job.Id,
-                    Url = job.Url,
-                    Name = job.Name,
-                    State = job.State,
-                    Status = job.Status,
-                    Progress = job.Progress,
-                    ProgressText = job.ProgressText,
-                    BytesReceived = job.BytesReceived,
-                    TotalBytes = job.TotalBytes,
-                    DownloadedText = job.DownloadedText,
-                    SpeedText = job.SpeedText,
-                    TemporaryPath = job.TemporaryPath,
-                    PublicUri = job.PublicUri,
-                    MimeType = job.MimeType,
-                    FormatKey = job.FormatKey,
-                    IsMediaDownload = job.IsMediaDownload,
-                    EngineProcessId = job.EngineProcessId,
-                    Error = job.Error,
-                    CreatedAt = job.CreatedAt
-                })
-                .ToList()
-        };
+        // The snapshot is taken inside the write lock so an older one can never overwrite a newer one.
         lock (_persistenceSync)
         {
+            var state = new PersistedQueue
+            {
+                Jobs = Jobs.Where(job => job.State != JobState.Canceled)
+                    .Select(job => new PersistedDownloadJob
+                    {
+                        Id = job.Id,
+                        Url = job.Url,
+                        Name = job.Name,
+                        State = job.State,
+                        Status = job.Status,
+                        Progress = job.Progress,
+                        ProgressText = job.ProgressText,
+                        BytesReceived = job.BytesReceived,
+                        TotalBytes = job.TotalBytes,
+                        DownloadedText = job.DownloadedText,
+                        SpeedText = job.SpeedText,
+                        TemporaryPath = job.TemporaryPath,
+                        PublicUri = job.PublicUri,
+                        MimeType = job.MimeType,
+                        FormatKey = job.FormatKey,
+                        IsMediaDownload = job.IsMediaDownload,
+                        EngineProcessId = job.EngineProcessId,
+                        Error = job.Error,
+                        CreatedAt = job.CreatedAt
+                    })
+                    .ToList()
+            };
             try
             {
                 Save(_statePath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedQueue));
@@ -361,9 +396,9 @@ public sealed class DownloadCoordinator
 
     private void SaveHistory()
     {
-        var state = new PersistedHistory { Entries = History.ToList() };
         lock (_persistenceSync)
         {
+            var state = new PersistedHistory { Entries = History.ToList() };
             try
             {
                 Save(_historyPath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedHistory));

@@ -60,6 +60,7 @@ public sealed class MediaDownloadService
             YoutubeDL.Instance.DestroyProcessById(job.EngineProcessId));
         var callback = new ProgressFunction((progress, eta, line) =>
         {
+            if (ct.IsCancellationRequested) return;
             job.Progress = Math.Clamp(progress, 0, 100);
             job.ProgressText = $"{job.Progress:0.0}%";
             job.Status = progress < 100
@@ -71,6 +72,7 @@ public sealed class MediaDownloadService
         });
 
         var info = await RunEngineAsync(() => YoutubeDL.Instance.GetInfo(job.Url), ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         job.Name = info.Title ?? job.Name;
         job.State = JobState.Downloading;
         job.Status = "جارٍ تنزيل الوسائط / Downloading media";
@@ -78,7 +80,7 @@ public sealed class MediaDownloadService
 
         var response = await RunEngineAsync(
             () => YoutubeDL.Instance.Execute(request, job.EngineProcessId, true, callback),
-            CancellationToken.None).ConfigureAwait(false);
+            ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (response.ExitCode != 0)
             throw new DownloadException(ErrorMessages.ClassifyEngine(response.Err));
@@ -189,15 +191,18 @@ public sealed class MediaDownloadService
         }
     }
 
-    // youtubedl-android throws with yt-dlp's stderr as the message.
+    // youtubedl-android throws with yt-dlp's stderr as the message, also when the process is destroyed
+    // for a pause or cancel. The call itself is not cancellable, so the token is checked around it.
     private static async Task<T> RunEngineAsync<T>(Func<T> action, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         try
         {
-            return await Task.Run(action, ct).ConfigureAwait(false);
+            return await Task.Run(action).ConfigureAwait(false);
         }
-        catch (Java.Lang.Exception ex) when (!ct.IsCancellationRequested)
+        catch (Java.Lang.Exception ex)
         {
+            ct.ThrowIfCancellationRequested();
             global::Android.Util.Log.Error("EasyDownload", $"Engine failed: {ex.Message}");
             throw new DownloadException(ErrorMessages.ClassifyEngine(ex.Message), inner: ex);
         }

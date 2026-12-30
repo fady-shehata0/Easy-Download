@@ -20,6 +20,8 @@
     <string name="ready">Ready.</string>
     <string name="invalid_url">Enter a complete HTTP or HTTPS link.</string>
     <string name="download_queued">Link added to the queue.</string>
+    <string name="interrupted_job">This download stopped because the app was closed. Press Resume to finish it.</string>
+    <string name="interrupted_announcement">Some downloads stopped when the app was closed. Open the Downloads tab and press Resume.</string>
     <string name="state_queued">Queued</string>
     <string name="state_resolving">Reading link</string>
     <string name="state_downloading">Downloading</string>

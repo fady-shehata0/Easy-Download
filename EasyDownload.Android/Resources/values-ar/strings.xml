@@ -20,6 +20,8 @@
     <string name="ready">جاهز.</string>
     <string name="invalid_url">أدخل رابط HTTP أو HTTPS كاملاً.</string>
     <string name="download_queued">أضيف الرابط إلى قائمة الانتظار.</string>
+    <string name="interrupted_job">توقف هذا التنزيل لأن التطبيق أُغلق. اضغط «استئناف» لإكماله.</string>
+    <string name="interrupted_announcement">توقفت تنزيلات عند إغلاق التطبيق. افتح تبويب التنزيلات واضغط «استئناف».</string>
     <string name="state_queued">في الانتظار</string>
     <string name="state_resolving">جارٍ قراءة الرابط</string>
     <string name="state_downloading">جارٍ التنزيل</string>

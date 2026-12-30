@@ -38,10 +38,16 @@ public sealed class DirectDownloadService
         job.TemporaryPath = Path.Combine(temporaryFolder, safeId + ".part");
 
         var existing = File.Exists(job.TemporaryPath) ? new FileInfo(job.TemporaryPath).Length : 0;
-        using var request = new HttpRequestMessage(HttpMethod.Get, job.Url);
-        if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
-
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        var response = await GetAsync(job.Url, existing, ct).ConfigureAwait(false);
+        if (existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+        {
+            // The saved part no longer matches the server's file, so start over.
+            response.Dispose();
+            File.Delete(job.TemporaryPath);
+            existing = 0;
+            response = await GetAsync(job.Url, 0, ct).ConfigureAwait(false);
+        }
+        using var disposeResponse = response;
         response.EnsureSuccessStatusCode();
 
         var responseMimeType = response.Content.Headers.ContentType?.MediaType;
@@ -110,6 +116,13 @@ public sealed class DirectDownloadService
         job.Status = "اكتمل / Completed";
         job.Error = "";
         ProgressChanged?.Invoke(job);
+    }
+
+    private async Task<HttpResponseMessage> GetAsync(string url, long offset, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
+        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
     }
 
     private static HttpClient CreateClient(Context context)

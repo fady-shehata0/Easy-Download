@@ -139,6 +139,8 @@ public sealed class MainActivity : Activity
         RequestNotificationPermission();
         HandleSharedLink(Intent);
         ResumePendingDownloads();
+        if (_coordinator.TakeInterruptedCount() > 0)
+            _statusText!.PostDelayed(() => Announce(GetString(Resource.String.interrupted_announcement)), 800);
         _ = LoadEngineVersionAsync();
         _ = CheckForUpdateAsync(false);
     }

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
@@ -14,6 +15,7 @@ public sealed class DownloadForegroundService : Service
     private readonly CancellationTokenSource _lifetime = new();
     private DownloadCoordinator? _coordinator;
     private Task? _runTask;
+    private int _latestStartId;
 
     public static void Start(Context context)
     {
@@ -36,9 +38,21 @@ public sealed class DownloadForegroundService : Service
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
+        // Every StartForegroundService call must be answered with StartForeground.
+        StartForeground(NotificationId, BuildNotification());
+        _latestStartId = startId;
         if (_runTask is null || _runTask.IsCompleted)
             _runTask = RunAsync();
         return StartCommandResult.NotSticky;
+    }
+
+    // Android 15+ limits dataSync services to six hours a day and crashes apps that ignore this.
+    [SupportedOSPlatform("android35.0")]
+    public override void OnTimeout(int startId, ForegroundService fgsType)
+    {
+        _lifetime.Cancel();
+        StopForeground(StopForegroundFlags.Remove);
+        StopSelf();
     }
 
     public override IBinder? OnBind(Intent? intent) => null;
@@ -54,18 +68,30 @@ public sealed class DownloadForegroundService : Service
         base.OnDestroy();
     }
 
+    // Runs on the main thread (the continuation returns to it), so it cannot interleave with OnStartCommand.
     private async Task RunAsync()
     {
+        var token = _lifetime.Token;
         try
         {
-            if (_coordinator is not null)
-                await _coordinator.ProcessQueueAsync(_lifetime.Token).ConfigureAwait(false);
+            // A job resumed just as the queue drains is picked up by another pass.
+            while (_coordinator is { } coordinator && !token.IsCancellationRequested)
+            {
+                await Task.Run(() => coordinator.ProcessQueueAsync(token));
+                if (!coordinator.HasQueuedJobs) break;
+            }
+        }
+        catch (System.OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", $"Download service stopped: {ex}");
         }
         finally
         {
-            if (_coordinator is null || !_coordinator.Jobs.Any(job => job.State == Models.JobState.Queued))
-                StopForeground(StopForegroundFlags.Remove);
-            StopSelf();
+            StopForeground(StopForegroundFlags.Remove);
+            StopSelf(_latestStartId);
         }
     }
 
