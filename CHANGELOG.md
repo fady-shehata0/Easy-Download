@@ -1,5 +1,17 @@
 # سجل التغييرات | Changelog
 
+## غير منشور — مرشح 2.3.1 | Unreleased
+
+### Android hardening
+- Media downloads are written to the app's own external folder and then published to Downloads/EasyDownload through MediaStore, fixing permission failures on Android 11+.
+- Arabic and other non-ASCII titles are kept; names are limited by byte length.
+- The update check reads the `releases/latest` redirect without a token, falls back to the API, and reports failures instead of "up to date".
+- Partial trimming instead of full trimming.
+- TalkBack: labelled inputs, button descriptions, hidden decorative images, single start/completion/failure announcements, stable list focus and announced settings changes.
+- Every failure shows a localized message with a next step; raw exception and yt-dlp text is never shown.
+- Fixed paused or canceled media downloads being marked as failed and queued jobs being stranded; downloads interrupted by the app closing are reported and can be resumed.
+- Release notes explain which APK to install and why it is large; the release workflow now finds the notes file.
+
 ## 2.3.0 — 2026-12-30
 
 ### Android professional workspace
