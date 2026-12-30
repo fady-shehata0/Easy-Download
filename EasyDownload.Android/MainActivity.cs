@@ -641,6 +641,11 @@ public sealed class MainActivity : Activity
         {
             RequestPermissions([global::Android.Manifest.Permission.PostNotifications], 1001);
         }
+        else if (Build.VERSION.SdkInt <= BuildVersionCodes.P &&
+                 CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) != Permission.Granted)
+        {
+            RequestPermissions([global::Android.Manifest.Permission.WriteExternalStorage], 1002);
+        }
     }
 
     private void StartDownloadService()

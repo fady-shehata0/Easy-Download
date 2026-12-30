@@ -10,45 +10,6 @@ public sealed record StoredFile(string Uri, string MimeType);
 
 public sealed class AndroidFileStore(Context context)
 {
-    public static string GetPublicUri(Context context, string path, string mimeType)
-    {
-        if (Build.VERSION.SdkInt < BuildVersionCodes.Q)
-            return (global::Android.Net.Uri.FromFile(new Java.IO.File(path))?.ToString()
-                    ?? throw new IOException("تعذر إنشاء رابط الملف."))!;
-
-        const string idColumn = "_id";
-        var projection = new[] { idColumn };
-        const string selection = "_data=?";
-        var selectionArgs = new[] { path };
-        using var cursor = context.ContentResolver!.Query(
-            MediaStore.Downloads.ExternalContentUri,
-            projection,
-            selection,
-            selectionArgs,
-            null);
-        if (cursor?.MoveToFirst() == true)
-        {
-            var column = cursor.GetColumnIndex(idColumn);
-            var id = cursor.GetLong(column);
-            var contentUri = MediaStore.Downloads.ExternalContentUri
-                ?? throw new IOException("تعذر الوصول إلى ملفات التنزيل.");
-            return ContentUris.WithAppendedId(contentUri, id).ToString()
-                ?? throw new IOException("تعذر إنشاء رابط الملف.");
-        }
-
-        using var completed = new ManualResetEventSlim();
-        global::Android.Net.Uri? scannedUri = null;
-        var listener = new ScanCompleted((_, uri) =>
-        {
-            scannedUri = uri;
-            completed.Set();
-        });
-        MediaScannerConnection.ScanFile(context, [path], [mimeType], listener);
-        completed.Wait(TimeSpan.FromSeconds(5));
-        return scannedUri?.ToString()
-            ?? throw new IOException("تعذر إدراج الملف في مكتبة الوسائط.");
-    }
-
     public async Task<StoredFile> PublishAsync(string sourcePath, string displayName, string mimeType, CancellationToken ct)
     {
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
@@ -59,13 +20,16 @@ public sealed class AndroidFileStore(Context context)
             AppPreferences.GetDownloadFolder(context));
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, EnsureUniqueName(folder, displayName));
-        await using var input = File.OpenRead(sourcePath);
-        await using var output = File.Create(target);
-        await input.CopyToAsync(output, ct).ConfigureAwait(false);
-        var publicUri = global::Android.Net.Uri.FromFile(new Java.IO.File(target))
-            ?? throw new IOException("Android could not open the saved file.");
+        await using (var input = File.OpenRead(sourcePath))
+        await using (var output = File.Create(target))
+            await input.CopyToAsync(output, ct).ConfigureAwait(false);
+
+        // A file:// URI cannot be handed to other apps, so ask MediaStore for a content:// one.
+        var scanned = new TaskCompletionSource<global::Android.Net.Uri?>();
+        MediaScannerConnection.ScanFile(context, [target], [mimeType], new ScanCompleted(scanned.SetResult));
+        var publicUri = await scanned.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         return new StoredFile(
-            publicUri.ToString() ?? throw new IOException("Android could not represent the saved file URI."),
+            publicUri?.ToString() ?? throw new IOException("Android could not index the saved file."),
             mimeType);
     }
 
@@ -119,10 +83,9 @@ public sealed class AndroidFileStore(Context context)
         return Path.GetFileName(candidate);
     }
 
-    private sealed class ScanCompleted(Action<string?, global::Android.Net.Uri?> action)
+    private sealed class ScanCompleted(Action<global::Android.Net.Uri?> action)
         : Java.Lang.Object, MediaScannerConnection.IOnScanCompletedListener
     {
-        public void OnScanCompleted(string? path, global::Android.Net.Uri? uri) =>
-            action(path, uri);
+        public void OnScanCompleted(string? path, global::Android.Net.Uri? uri) => action(uri);
     }
 }

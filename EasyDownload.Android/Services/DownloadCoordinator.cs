@@ -152,14 +152,28 @@ public sealed class DownloadCoordinator
         job.Cancellation?.Cancel();
         job.State = JobState.Canceled;
         job.Status = "ملغى / Canceled";
-        if (!string.IsNullOrWhiteSpace(job.TemporaryPath) && File.Exists(job.TemporaryPath))
-            File.Delete(job.TemporaryPath);
+        DeleteTemporary(job.TemporaryPath);
         AddHistory(job);
         lock (_collectionSync)
             _jobs.Remove(job);
         _lastStates.Remove(job.Id);
         PersistImmediate();
         CollectionChanged?.Invoke();
+    }
+
+    private static void DeleteTemporary(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+            else if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            global::Android.Util.Log.Warn("EasyDownload", $"Temporary file cleanup failed: {ex}");
+        }
     }
 
     public async Task ProcessQueueAsync(CancellationToken serviceToken)

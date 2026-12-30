@@ -1,9 +1,9 @@
 using Android.Content;
 using Android.OS;
+using Android.Webkit;
 using Com.Yausername.Ffmpeg;
 using Com.Yausername.Youtubedl_android;
 using EasyDownload.Mobile.Models;
-using Environment = Android.OS.Environment;
 
 namespace EasyDownload.Mobile.Services;
 
@@ -27,16 +27,17 @@ public sealed class MediaDownloadService
         job.Status = "جارٍ قراءة معلومات الوسائط... / Reading media information...";
         ProgressChanged?.Invoke(job);
 
-        var downloadsRoot = Environment.GetExternalStoragePublicDirectory(Environment.DirectoryDownloads)
-            ?? throw new UserFacingDownloadException("تعذر الوصول إلى مجلد التنزيلات.");
-        var folderName = AppPreferences.GetDownloadFolder(_context);
-        var outputFolder = Path.Combine(downloadsRoot.AbsolutePath, folderName);
-        Directory.CreateDirectory(outputFolder);
-        EnsureFreeSpace(outputFolder);
+        // yt-dlp needs plain File access, which scoped storage only grants inside the app's own folders.
+        var storageRoot = _context.GetExternalFilesDir(null) ?? _context.FilesDir
+            ?? throw new UserFacingDownloadException("تعذر الوصول إلى مساحة التطبيق. أعد تشغيل الهاتف ثم حاول مرة أخرى.");
+        var workFolder = Path.Combine(storageRoot.AbsolutePath, "media", job.Id.ToString("N"));
+        Directory.CreateDirectory(workFolder);
+        job.TemporaryPath = workFolder;
+        EnsureFreeSpace(workFolder);
 
         job.EngineProcessId = job.Id.ToString("N");
         var request = new YoutubeDLRequest(job.Url);
-        request.AddOption("-o", Path.Combine(outputFolder, "%(title).150B [%(id)s].%(ext)s"));
+        request.AddOption("-o", Path.Combine(workFolder, "%(title).150B [%(id)s].%(ext)s"));
         request.AddOption("--no-playlist");
         request.AddOption("--restrict-filenames");
         request.AddOption("--continue");
@@ -78,16 +79,22 @@ public sealed class MediaDownloadService
         if (response.ExitCode != 0)
             throw new UserFacingDownloadException(TranslateEngineError(response.Err));
 
-        var outputFile = FindLatestOutput(outputFolder, job.CreatedAt);
-        if (outputFile is null || !outputFile.Exists)
-            throw new UserFacingDownloadException("اكتمل المحرك لكن ملف الإخراج النهائي غير موجود.");
+        var outputFile = FindOutput(workFolder)
+            ?? throw new UserFacingDownloadException("اكتمل المحرك لكن ملف الإخراج غير موجود. حدّث المحرك ثم أعد المحاولة.");
 
         job.Name = outputFile.Name;
-        job.MimeType = MimeTypeFor(outputFile.Extension);
+        job.MimeType = MimeTypeMap.Singleton?.GetMimeTypeFromExtension(
+            outputFile.Extension.TrimStart('.').ToLowerInvariant()) ?? "application/octet-stream";
         job.BytesReceived = outputFile.Length;
         job.TotalBytes = outputFile.Length;
         job.DownloadedText = FormatBytes(outputFile.Length);
-        job.PublicUri = AndroidFileStore.GetPublicUri(_context, outputFile.FullName, job.MimeType);
+        job.Status = "جارٍ الحفظ في التنزيلات / Saving to Downloads";
+        ProgressChanged?.Invoke(job);
+        var stored = await new AndroidFileStore(_context)
+            .PublishAsync(outputFile.FullName, outputFile.Name, job.MimeType, ct)
+            .ConfigureAwait(false);
+        job.PublicUri = stored.Uri;
+        DeleteWorkFolder(workFolder);
         job.Progress = 100;
         job.ProgressText = "100%";
         job.SpeedText = "";
@@ -159,25 +166,24 @@ public sealed class MediaDownloadService
         _ => "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
     };
 
-    private static FileInfo? FindLatestOutput(string folder, DateTime since)
-    {
-        var cutoff = since.AddMinutes(-2);
-        return new DirectoryInfo(folder)
+    private static FileInfo? FindOutput(string folder) =>
+        new DirectoryInfo(folder)
             .EnumerateFiles("*", SearchOption.TopDirectoryOnly)
-            .Where(file => file.LastWriteTime >= cutoff &&
-                           file.Extension is not ".part" and not ".ytdl")
+            .Where(file => file.Extension is not ".part" and not ".ytdl")
             .OrderByDescending(file => file.LastWriteTimeUtc)
             .FirstOrDefault();
-    }
 
-    private static string MimeTypeFor(string extension) => extension.ToLowerInvariant() switch
+    private static void DeleteWorkFolder(string folder)
     {
-        ".mp3" => "audio/mpeg",
-        ".m4a" => "audio/mp4",
-        ".wav" => "audio/wav",
-        ".webm" => "video/webm",
-        _ => "video/mp4"
-    };
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            global::Android.Util.Log.Warn("EasyDownload", $"Temporary folder cleanup failed: {ex}");
+        }
+    }
 
     private static string TranslateEngineError(string error)
     {
