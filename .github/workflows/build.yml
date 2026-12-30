@@ -194,7 +194,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $version = (Get-Content release-assets\version.txt -Raw).Trim()
-          $notesFile = "docs\release-notes-$version.md"
+          $notesFile = "docs\release-notes-v$version.md"
           if (-not (Test-Path -LiteralPath $notesFile)) {
             $notesFile = "release-notes.md"
             "## Easy Download $version" | Out-File -Encoding utf8 $notesFile
