@@ -18,7 +18,8 @@
             android:layout_width="52dp"
             android:layout_height="52dp"
             android:src="@drawable/logo"
-            android:contentDescription="@string/app_name" />
+            android:contentDescription="@null"
+            android:importantForAccessibility="no" />
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -32,6 +33,7 @@
                 android:text="@string/app_name"
                 android:textStyle="bold"
                 android:textSize="23sp"
+                android:accessibilityHeading="true"
                 android:textColor="@android:color/white" />
             <TextView
                 android:layout_width="match_parent"
@@ -76,7 +78,8 @@
         <ScrollView
             android:id="@+id/home_panel"
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="match_parent"
+            android:accessibilityPaneTitle="@string/tab_home">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -93,6 +96,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/new_download"
+                        android:accessibilityHeading="true"
                         android:textStyle="bold"
                         android:textSize="22sp"
                         android:textColor="@color/text_primary" />
@@ -108,6 +112,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:text="@string/link_label"
+                        android:labelFor="@+id/url_input"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary" />
                     <EditText
@@ -118,20 +123,19 @@
                         android:layout_marginTop="6dp"
                         android:inputType="textUri"
                         android:hint="@string/link_placeholder_full"
-                        android:contentDescription="@string/link_description"
                         android:autofillHints="none" />
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:text="@string/quality"
+                        android:labelFor="@+id/format_spinner"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary" />
                     <Spinner
                         android:id="@+id/format_spinner"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:contentDescription="@string/quality_description" />
+                        android:layout_height="48dp" />
                     <TextView
                         android:id="@+id/storage_summary"
                         android:layout_width="match_parent"
@@ -164,6 +168,7 @@
             android:id="@+id/downloads_panel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:accessibilityPaneTitle="@string/tab_downloads"
             android:visibility="gone">
             <LinearLayout
                 android:layout_width="match_parent"
@@ -174,6 +179,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/active_downloads"
+                    android:accessibilityHeading="true"
                     android:textStyle="bold"
                     android:textSize="20sp"
                     android:textColor="@color/text_primary" />
@@ -194,6 +200,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
                     android:text="@string/downloaded_files"
+                    android:accessibilityHeading="true"
                     android:textStyle="bold"
                     android:textSize="20sp"
                     android:textColor="@color/text_primary" />
@@ -216,6 +223,7 @@
             android:id="@+id/settings_panel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:accessibilityPaneTitle="@string/tab_settings"
             android:visibility="gone">
             <LinearLayout
                 android:layout_width="match_parent"
@@ -226,14 +234,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings"
+                    android:accessibilityHeading="true"
                     android:textStyle="bold"
                     android:textSize="22sp"
                     android:textColor="@color/text_primary" />
                 <LinearLayout style="@style/SettingsCard">
                     <TextView style="@style/SectionTitle" android:text="@string/appearance" />
-                    <TextView style="@style/FieldLabel" android:text="@string/language" />
+                    <TextView style="@style/FieldLabel" android:text="@string/language" android:labelFor="@+id/language_spinner" />
                     <Spinner android:id="@+id/language_spinner" style="@style/SettingsSpinner" />
-                    <TextView style="@style/FieldLabel" android:text="@string/visual_mode" />
+                    <TextView style="@style/FieldLabel" android:text="@string/visual_mode" android:labelFor="@+id/theme_spinner" />
                     <Spinner android:id="@+id/theme_spinner" style="@style/SettingsSpinner" />
                     <CheckBox
                         android:id="@+id/large_text_checkbox"
@@ -250,7 +259,7 @@
                 </LinearLayout>
                 <LinearLayout style="@style/SettingsCard">
                     <TextView style="@style/SectionTitle" android:text="@string/download_defaults" />
-                    <TextView style="@style/FieldLabel" android:text="@string/default_quality" />
+                    <TextView style="@style/FieldLabel" android:text="@string/default_quality" android:labelFor="@+id/default_format_spinner" />
                     <Spinner android:id="@+id/default_format_spinner" style="@style/SettingsSpinner" />
                     <TextView style="@style/FieldLabel" android:text="@string/download_folder" />
                     <TextView
@@ -293,6 +302,7 @@
             android:id="@+id/more_panel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:accessibilityPaneTitle="@string/more"
             android:visibility="gone">
             <LinearLayout
                 android:layout_width="match_parent"
@@ -303,6 +313,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/more"
+                    android:accessibilityHeading="true"
                     android:textStyle="bold"
                     android:textSize="22sp"
                     android:textColor="@color/text_primary" />
@@ -316,6 +327,16 @@
         </ScrollView>
     </FrameLayout>
 
+    <TextView
+        android:id="@+id/status_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="10dp"
+        android:background="@color/status_background"
+        android:text="@string/ready"
+        android:textColor="@color/text_primary"
+        android:accessibilityLiveRegion="polite" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -328,14 +349,4 @@
         <Button android:id="@+id/tab_settings" style="@style/TabButton" android:text="@string/tab_settings" android:contentDescription="@string/tab_settings_description" />
         <Button android:id="@+id/tab_more" style="@style/TabButton" android:text="@string/more" android:contentDescription="@string/tab_more_description" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/status_text"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:padding="10dp"
-        android:background="@color/status_background"
-        android:text="@string/ready"
-        android:textColor="@color/text_primary"
-        android:accessibilityLiveRegion="polite" />
 </LinearLayout>

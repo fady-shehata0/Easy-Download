@@ -45,8 +45,14 @@ public sealed class MainActivity : Activity
     ];
 
     private readonly CancellationTokenSource _lifetime = new();
+    private const string TabStateKey = "tab";
+    private const string AnnouncementStateKey = "announcement";
     private readonly Dictionary<Guid, JobCard> _cards = [];
-    private readonly List<LinearLayout> _fileCards = [];
+    private readonly Dictionary<HistoryEntry, LinearLayout> _fileCards = [];
+    private readonly Dictionary<Guid, JobState> _announcedStates = [];
+    private readonly HashSet<Guid> _startAnnounced = [];
+    private Tab _currentTab;
+    private int _pendingAnnouncement;
     private DownloadCoordinator? _coordinator;
     private EditText? _urlInput;
     private Spinner? _formatSpinner;
@@ -105,10 +111,18 @@ public sealed class MainActivity : Activity
         _filesContainer = FindViewById<LinearLayout>(Resource.Id.files_container);
 
         _coordinator = DownloadCoordinator.GetOrCreate(ApplicationContext!);
+        foreach (var job in _coordinator.Jobs)
+        {
+            _announcedStates[job.Id] = job.State;
+            if (job.State == JobState.Downloading)
+                _startAnnounced.Add(job.Id);
+        }
         _coordinator.JobChanged += OnJobChanged;
         _coordinator.CollectionChanged += OnDownloadsChanged;
 
-        FindViewById<TextView>(Resource.Id.version_badge)!.Text = AppVersion.Name(this);
+        var versionBadge = FindViewById<TextView>(Resource.Id.version_badge)!;
+        versionBadge.Text = AppVersion.Name(this);
+        versionBadge.ContentDescription = GetString(Resource.String.version_description, AppVersion.Name(this));
         FindViewById<Button>(Resource.Id.start_button)!.Click += (_, _) => StartDownload();
         _updateButton!.Click += (_, _) => OpenUpdate();
         WireNavigation();
@@ -117,7 +131,11 @@ public sealed class MainActivity : Activity
         RefreshStorageSummary();
         RenderJobs();
         RenderFiles();
+        ShowTab((Tab)(savedInstanceState?.GetInt(TabStateKey) ?? (int)Tab.Home));
         ApplyVisualDescriptions();
+        var announcement = savedInstanceState?.GetInt(AnnouncementStateKey) ?? 0;
+        if (announcement != 0)
+            _statusText!.PostDelayed(() => Announce(GetString(announcement)), 800);
         RequestNotificationPermission();
         HandleSharedLink(Intent);
         ResumePendingDownloads();
@@ -129,6 +147,13 @@ public sealed class MainActivity : Activity
     {
         base.OnNewIntent(intent);
         HandleSharedLink(intent);
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        outState.PutInt(TabStateKey, (int)_currentTab);
+        outState.PutInt(AnnouncementStateKey, _pendingAnnouncement);
+        base.OnSaveInstanceState(outState);
     }
 
     protected override void OnDestroy()
@@ -176,6 +201,19 @@ public sealed class MainActivity : Activity
         FindViewById(Resource.Id.downloads_panel)!.Visibility = tab == Tab.Downloads ? ViewStates.Visible : ViewStates.Gone;
         FindViewById(Resource.Id.settings_panel)!.Visibility = tab == Tab.Settings ? ViewStates.Visible : ViewStates.Gone;
         FindViewById(Resource.Id.more_panel)!.Visibility = tab == Tab.More ? ViewStates.Visible : ViewStates.Gone;
+        _currentTab = tab;
+        foreach (var (id, value) in new[]
+                 {
+                     (Resource.Id.tab_home, Tab.Home), (Resource.Id.tab_downloads, Tab.Downloads),
+                     (Resource.Id.tab_settings, Tab.Settings), (Resource.Id.tab_more, Tab.More)
+                 })
+        {
+            var button = FindViewById<Button>(id)!;
+            button.Selected = value == tab;
+            button.SetTypeface(null, value == tab
+                ? Android.Graphics.TypefaceStyle.Bold
+                : Android.Graphics.TypefaceStyle.Normal);
+        }
         if (tab == Tab.Downloads)
             RenderFiles();
     }
@@ -216,12 +254,38 @@ public sealed class MainActivity : Activity
             RenderFiles();
         });
 
-    private void OnJobChanged(DownloadJob job) =>
+    private void OnJobChanged(DownloadJob job)
+    {
+        var (state, name, error) = (job.State, job.Name, job.Error);
         RunOnUiThread(() =>
         {
             if (_cards.TryGetValue(job.Id, out var card))
                 card.Update(job);
+            AnnounceJobState(job.Id, state, name, error);
         });
+    }
+
+    // Speaks only state transitions; progress percentages are never announced.
+    private void AnnounceJobState(Guid id, JobState state, string name, string error)
+    {
+        var previous = _announcedStates.GetValueOrDefault(id, JobState.Queued);
+        if (previous == state) return;
+        _announcedStates[id] = state;
+        var message = state switch
+        {
+            JobState.Downloading when _startAnnounced.Add(id) => GetString(Resource.String.job_started, name),
+            JobState.Completed => GetString(Resource.String.job_completed, name,
+                "Downloads/" + AppPreferences.GetDownloadFolder(this)),
+            JobState.Failed => GetString(Resource.String.job_failed, name, error),
+            JobState.Paused => GetString(Resource.String.job_paused, name),
+            JobState.Queued when previous is JobState.Paused or JobState.Failed =>
+                GetString(Resource.String.job_resumed, name),
+            JobState.Canceled => GetString(Resource.String.job_canceled, name),
+            _ => null
+        };
+        if (message is not null)
+            Announce(message);
+    }
 
     private void RenderJobs()
     {
@@ -233,18 +297,20 @@ public sealed class MainActivity : Activity
             _jobsContainer.RemoveView(_cards[removed].Root);
             _cards.Remove(removed);
         }
-        foreach (var job in jobs)
+        for (var index = 0; index < jobs.Count; index++)
         {
+            var job = jobs[index];
             if (!_cards.TryGetValue(job.Id, out var card))
             {
                 card = BuildJobCard(job);
                 _cards[job.Id] = card;
-                _jobsContainer.AddView(card.Root, 0);
+                _jobsContainer.AddView(card.Root, Math.Min(index, _jobsContainer.ChildCount));
             }
             card.Update(job);
         }
         FindViewById<TextView>(Resource.Id.empty_downloads)!.Visibility =
             jobs.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
+        ApplyVisualDescriptions();
     }
 
     private JobCard BuildJobCard(DownloadJob job)
@@ -258,6 +324,12 @@ public sealed class MainActivity : Activity
         };
         var metrics = MakeText("", 13, false);
         var error = MakeText("", 13, false);
+        // TalkBack reads the card as "name. state"; the progress bar would repeat every percentage.
+        card.Focusable = true;
+        card.ImportantForAccessibility = ImportantForAccessibility.Yes;
+        name.ImportantForAccessibility = ImportantForAccessibility.No;
+        status.ImportantForAccessibility = ImportantForAccessibility.No;
+        progress.ImportantForAccessibility = ImportantForAccessibility.No;
         card.AddView(name);
         card.AddView(MakeText(job.Url, 13, false));
         card.AddView(status);
@@ -279,42 +351,74 @@ public sealed class MainActivity : Activity
             }
         });
         actions.AddView(primary);
-        actions.AddView(MakeButton(GetString(Resource.String.cancel), () => _coordinator!.Cancel(job)));
+        var cancel = MakeButton(GetString(Resource.String.cancel), () =>
+        {
+            var jobName = job.Name;
+            _coordinator!.Cancel(job);
+            AnnounceJobState(job.Id, JobState.Canceled, jobName, "");
+        });
+        actions.AddView(cancel);
         card.AddView(actions);
-        return new JobCard(card, name, status, progress, metrics, error, primary);
+        return new JobCard(card, name, status, progress, metrics, error, primary, cancel);
     }
 
     private void RenderFiles()
     {
         if (_filesContainer is null || _coordinator is null) return;
-        foreach (var card in _fileCards)
-            _filesContainer.RemoveView(card);
-        _fileCards.Clear();
-
         var entries = _coordinator.History
             .Where(entry => !string.IsNullOrWhiteSpace(entry.PublicUri))
             .ToList();
-        foreach (var entry in entries)
+        // Cards are kept between renders so TalkBack does not lose its focus.
+        foreach (var removed in _fileCards.Keys.Except(entries).ToList())
         {
-            var card = NewCard();
-            var label = MakeText(entry.Name, 17, true);
-            card.AddView(label);
-            card.AddView(MakeText(entry.Status, 13, false));
-            card.AddView(MakeText(entry.Date.ToString("yyyy-MM-dd HH:mm"), 12, false));
-            var actions = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            actions.AddView(MakeButton(GetString(Resource.String.open), () => OpenHistoryEntry(entry)));
-            actions.AddView(MakeButton(GetString(Resource.String.share), () => ShareHistoryEntry(entry)));
-            actions.AddView(MakeButton(GetString(Resource.String.delete_file), () => ConfirmDelete(entry)));
-            card.AddView(actions);
-            card.LongClickable = true;
-            card.LongClick += (_, _) => ShowFileActions(entry);
-            card.ContentDescription =
-                $"{entry.Name}. {entry.Status}. {entry.Date:yyyy-MM-dd HH:mm}";
-            _filesContainer.AddView(card);
-            _fileCards.Add(card);
+            _filesContainer.RemoveView(_fileCards[removed]);
+            _fileCards.Remove(removed);
+        }
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            if (_fileCards.ContainsKey(entry)) continue;
+            var card = BuildFileCard(entry);
+            _fileCards[entry] = card;
+            _filesContainer.AddView(card, Math.Min(index, _filesContainer.ChildCount));
         }
         FindViewById<TextView>(Resource.Id.empty_files)!.Visibility =
             entries.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
+        ApplyVisualDescriptions();
+    }
+
+    private LinearLayout BuildFileCard(HistoryEntry entry)
+    {
+        var card = NewCard();
+        var date = entry.Date.ToString("yyyy-MM-dd HH:mm");
+        foreach (var text in new[]
+                 {
+                     MakeText(entry.Name, 17, true),
+                     MakeText(entry.Status, 13, false),
+                     MakeText(date, 12, false)
+                 })
+        {
+            text.ImportantForAccessibility = ImportantForAccessibility.No;
+            card.AddView(text);
+        }
+        var actions = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        foreach (var (label, action) in new (int, Action)[]
+                 {
+                     (Resource.String.open, () => OpenHistoryEntry(entry)),
+                     (Resource.String.share, () => ShareHistoryEntry(entry)),
+                     (Resource.String.delete_file, () => ConfirmDelete(entry))
+                 })
+        {
+            var button = MakeButton(GetString(label), action);
+            button.ContentDescription = GetString(Resource.String.action_for, GetString(label), entry.Name);
+            actions.AddView(button);
+        }
+        card.AddView(actions);
+        card.Focusable = true;
+        card.LongClickable = true;
+        card.LongClick += (_, _) => ShowFileActions(entry);
+        card.ContentDescription = $"{entry.Name}. {date}. {GetString(Resource.String.file_card_hint)}";
+        return card;
     }
 
     private LinearLayout NewCard()
@@ -348,9 +452,6 @@ public sealed class MainActivity : Activity
         return button;
     }
 
-    private static string BuildAccessibleSummary(DownloadJob job) =>
-        $"{job.Name}. {job.Status}. {job.ProgressText}. {job.DownloadedText}. {job.SpeedText}";
-
     private sealed class JobCard(
         LinearLayout root,
         TextView name,
@@ -358,28 +459,54 @@ public sealed class MainActivity : Activity
         ProgressBar progress,
         TextView metrics,
         TextView error,
-        Button primary)
+        Button primary,
+        Button cancel)
     {
-        private JobState? _lastState;
         public LinearLayout Root { get; } = root;
 
         public void Update(DownloadJob job)
         {
-            name.Text = job.Name;
-            status.Text = job.Status;
+            var context = Root.Context!;
+            SetText(name, job.Name);
+            SetText(status, job.Status);
             progress.Progress = (int)job.Progress;
             progress.Indeterminate = job.State == JobState.Resolving;
-            metrics.Text = $"{job.ProgressText}  {job.DownloadedText}  {job.SpeedText}".Trim();
-            error.Text = job.Error;
+            SetText(metrics, $"{job.ProgressText}  {job.DownloadedText}  {job.SpeedText}".Trim());
+            SetText(error, job.Error);
             error.Visibility = string.IsNullOrWhiteSpace(job.Error) ? ViewStates.Gone : ViewStates.Visible;
-            primary.Text = job.State is JobState.Paused or JobState.Failed
-                ? primary.Context!.GetString(Resource.String.resume)
-                : primary.Context!.GetString(Resource.String.pause);
-            if (_lastState != job.State)
+            var primaryLabel = context.GetString(job.State is JobState.Paused or JobState.Failed
+                ? Resource.String.resume
+                : Resource.String.pause);
+            SetText(primary, primaryLabel);
+            SetDescription(primary, context.GetString(Resource.String.action_for, primaryLabel, job.Name));
+            SetDescription(cancel, context.GetString(Resource.String.action_for,
+                context.GetString(Resource.String.cancel), job.Name));
+            var state = context.GetString(job.State switch
             {
-                Root.ContentDescription = BuildAccessibleSummary(job);
-                _lastState = job.State;
-            }
+                JobState.Queued => Resource.String.state_queued,
+                JobState.Resolving => Resource.String.state_resolving,
+                JobState.Downloading => Resource.String.state_downloading,
+                JobState.Paused => Resource.String.state_paused,
+                JobState.Failed => Resource.String.state_failed,
+                JobState.Completed => Resource.String.state_completed,
+                _ => Resource.String.state_canceled
+            });
+            SetDescription(Root, $"{job.Name}. {state}");
+        }
+
+        // Unchanged values are skipped so a focused view is not re-read on every progress tick.
+        private static void SetText(TextView view, string value)
+        {
+            if (view.Text != value)
+                view.Text = value;
+        }
+
+        private static void SetDescription(View view, string value)
+        {
+            if (view.ContentDescription == value) return;
+            view.ContentDescription = value;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.O && view.TooltipText is not null)
+                view.TooltipText = value;
         }
     }
 
@@ -420,32 +547,38 @@ public sealed class MainActivity : Activity
             var language = args.Position == 0 ? "ar" : "en";
             if (language == AppPreferences.GetLanguage(this)) return;
             AppPreferences.SetLanguage(this, language);
-            Recreate();
+            RecreateAndAnnounce(Resource.String.language_changed);
         };
         themeSpinner.ItemSelected += (_, args) =>
         {
             if (_initializingSettings) return;
             if (Themes[args.Position].Key == AppPreferences.GetTheme(this)) return;
             AppPreferences.SetTheme(this, Themes[args.Position].Key);
-            Recreate();
+            RecreateAndAnnounce(Resource.String.theme_changed);
         };
         largeText.CheckedChange += (_, args) =>
         {
             if (_initializingSettings) return;
             AppPreferences.SetLargeText(this, args.IsChecked);
-            Recreate();
+            RecreateAndAnnounce(args.IsChecked ? Resource.String.large_text_on : Resource.String.large_text_off);
         };
         descriptions.CheckedChange += (_, args) =>
         {
             if (_initializingSettings) return;
             AppPreferences.SetVisualDescriptions(this, args.IsChecked);
             ApplyVisualDescriptions();
-            Announce(args.IsChecked
-                ? GetString(Resource.String.visual_descriptions)
-                : GetString(Resource.String.visual_descriptions_help));
+            Announce(GetString(args.IsChecked
+                ? Resource.String.descriptions_on
+                : Resource.String.descriptions_off));
         };
         FindViewById<Button>(Resource.Id.change_folder_button)!.Click += (_, _) => ChangeFolder();
         RefreshStorageSummary();
+    }
+
+    private void RecreateAndAnnounce(int message)
+    {
+        _pendingAnnouncement = message;
+        Recreate();
     }
 
     private void ApplyVisualDescriptions()
@@ -496,8 +629,11 @@ public sealed class MainActivity : Activity
 
     private void ChangeFolder()
     {
-        var editor = new EditText(this) { Text = AppPreferences.GetDownloadFolder(this) };
-        editor.ContentDescription = GetString(Resource.String.folder_dialog_title);
+        var editor = new EditText(this)
+        {
+            Text = AppPreferences.GetDownloadFolder(this),
+            Hint = GetString(Resource.String.folder_dialog_title)
+        };
         var dialog = new AlertDialog.Builder(this)!;
         dialog.SetTitle(Resource.String.folder_dialog_title);
         dialog.SetView(editor);
@@ -520,7 +656,7 @@ public sealed class MainActivity : Activity
             GetString(Resource.String.delete_file)
         };
         var dialog = new AlertDialog.Builder(this)!;
-        dialog.SetTitle(Resource.String.file_actions);
+        dialog.SetTitle(GetString(Resource.String.action_for, GetString(Resource.String.file_actions), entry.Name));
         dialog.SetItems(actions, (_, args) =>
         {
             if (args.Which == 0) OpenHistoryEntry(entry);
@@ -580,7 +716,9 @@ public sealed class MainActivity : Activity
     private void ShowTopMenu()
     {
         ShowTab(Tab.More);
-        Announce(GetString(Resource.String.tab_more_description));
+        // Android 9+ announces the panel's pane title on its own.
+        if (Build.VERSION.SdkInt < BuildVersionCodes.P)
+            Announce(GetString(Resource.String.tab_more_description));
     }
 
     private void ShowAbout()
@@ -622,11 +760,12 @@ public sealed class MainActivity : Activity
         dialog.Show();
     }
 
+    // status_text is a polite live region, so setting it is the single announcement.
     private void Announce(string message)
     {
         if (_statusText is null) return;
+        _statusText.Text = "";
         _statusText.Text = message;
-        _statusText.AnnounceForAccessibility(message);
     }
 
     private void ResumePendingDownloads()
@@ -664,6 +803,8 @@ public sealed class MainActivity : Activity
 
     private async Task CheckForUpdateAsync(bool announceUpToDate)
     {
+        if (announceUpToDate)
+            Announce(GetString(Resource.String.checking_update));
         try
         {
             _availableUpdate = await new AppUpdateService()
@@ -727,7 +868,7 @@ public sealed class MainActivity : Activity
 
     private async Task UpdateEngineAsync()
     {
-        Announce(GetString(Resource.String.update_engine));
+        Announce(GetString(Resource.String.engine_updating));
         try
         {
             await new MediaDownloadService(this).UpdateEngineAsync(_lifetime.Token).ConfigureAwait(false);
