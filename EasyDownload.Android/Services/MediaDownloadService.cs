@@ -39,7 +39,10 @@ public sealed class MediaDownloadService
         var request = new YoutubeDLRequest(job.Url);
         request.AddOption("-o", Path.Combine(workFolder, "%(title).150B [%(id)s].%(ext)s"));
         request.AddOption("--no-playlist");
-        request.AddOption("--restrict-filenames");
+        // Keep Arabic (and other non-ASCII) titles; only strip characters shared storage rejects.
+        // The .150B output template keeps the byte length legal, since --trim-filenames counts characters.
+        request.AddOption("--windows-filenames");
+        request.AddOption("--trim-filenames", "150");
         request.AddOption("--continue");
         request.AddOption("--no-mtime");
         request.AddOption("--merge-output-format", "mp4");

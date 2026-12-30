@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text.RegularExpressions;
 using Android.Content;
 using Android.OS;
 using Android.Webkit;
+using EasyDownload.Mobile.Core;
 using EasyDownload.Mobile.Models;
 
 namespace EasyDownload.Mobile.Services;
@@ -30,7 +30,7 @@ public sealed class DirectDownloadService
         ProgressChanged?.Invoke(job);
 
         var name = await ResolveFileNameAsync(job.Url, ct).ConfigureAwait(false);
-        name = Sanitize(name);
+        name = FileNames.Sanitize(name);
         job.Name = name;
         var safeId = job.Id.ToString("N");
         var temporaryFolder = Path.Combine(_context.FilesDir!.AbsolutePath, "downloads");
@@ -153,13 +153,6 @@ public sealed class DirectDownloadService
         var path = Uri.UnescapeDataString(new Uri(url).AbsolutePath);
         var name = Path.GetFileName(path);
         return string.IsNullOrWhiteSpace(name) ? "download" : name;
-    }
-
-    private static string Sanitize(string name)
-    {
-        var invalid = Regex.Escape(new string(Path.GetInvalidFileNameChars()));
-        var safe = Regex.Replace(name, $"[{invalid}]", "_").Trim();
-        return string.IsNullOrWhiteSpace(safe) ? "download" : safe[..Math.Min(safe.Length, 140)];
     }
 
     private void UpdateProgress(DownloadJob job, long received, long total, double speed)
