@@ -90,3 +90,32 @@ sequenceDiagram
 2. It places `yt-dlp.exe` (version-pinned, SHA-256 verified) and `ffmpeg.exe` beside the executable.
 3. Inno Setup compiles `installer.iss` using UTF-8 with BOM so Arabic text and license content render correctly.
 4. GitHub Actions (`.github/workflows/build.yml`) runs the same script on `windows-latest`, builds the portable ZIP and installer, uploads artifacts, and creates/updates a GitHub Release when a `v*` tag is pushed.
+
+## Android application
+
+`EasyDownload.Android` is a native .NET for Android application rather than a
+WPF compatibility layer or a MAUI wrapper. Keeping the UI and Android lifecycle
+code directly on the platform avoids the additional framework and binary
+footprint.
+
+```mermaid
+flowchart LR
+    UI[MainActivity] --> CQ[DownloadCoordinator]
+    UI --> FGS[DownloadForegroundService]
+    CQ --> DS[DirectDownloadService]
+    DS --> HTTP[HttpClient with Range resume]
+    DS --> FS[AndroidFileStore / MediaStore]
+    CQ --> JSON[(queue.json + history.json)]
+```
+
+- `MainActivity` provides the Arabic/English home, download cards, history,
+  settings, sharing, and live status announcements.
+- `DownloadForegroundService` keeps direct downloads active when the app moves
+  to the background and reports progress through a persistent notification.
+- `DirectDownloadService` streams resumable HTTP content to an app cache partial
+  file before atomically publishing it to `Downloads/EasyDownload`.
+- JSON persistence uses generated metadata so full trimming does not need a
+  reflection-based serializer.
+- The initial Android target supports direct files only. Python, yt-dlp and
+  FFmpeg are deliberately excluded from the APK to keep it compact; media-site
+  extraction remains in the Windows application.

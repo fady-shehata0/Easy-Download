@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Easy Download</string>
+    <string name="app_tagline">Simple, accessible downloading</string>
+    <string name="version_short">v2.2.0</string>
+    <string name="new_download">New download</string>
+    <string name="download_hint">Paste a direct HTTP or HTTPS file link and start the download.</string>
+    <string name="link_label">File link (HTTP/HTTPS)</string>
+    <string name="link_placeholder">https://example.com/file.zip</string>
+    <string name="storage_note">Files are saved to Downloads/EasyDownload. Partial files remain resumable.</string>
+    <string name="start_download">Start download</string>
+    <string name="download_list">Download list</string>
+    <string name="download_list_empty">No downloads yet.</string>
+    <string name="history">Download history</string>
+    <string name="history_empty">No completed or failed downloads yet.</string>
+    <string name="settings">Settings</string>
+    <string name="about">About</string>
+    <string name="close">Close</string>
+    <string name="developer">Developer</string>
+    <string name="direct_download_note">This compact Android build supports direct HTTP/HTTPS downloads without bundling Python, yt-dlp, or FFmpeg.</string>
+    <string name="github">GitHub</string>
+    <string name="ready">Ready.</string>
+    <string name="invalid_url">Enter a complete HTTP or HTTPS link.</string>
+    <string name="download_queued">Download added to the queue.</string>
+    <string name="shared_link_added">Shared link added.</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="cancel">Cancel</string>
+    <string name="share">Share file</string>
+    <string name="arabic">Arabic</string>
+    <string name="english">English</string>
+    <string name="open_browser">Open in browser</string>
+    <string name="media_site_title">Media-site engine</string>
+    <string name="media_site_message">To keep the APK compact, this Android build does not bundle yt-dlp or FFmpeg. Direct links work here; media-site downloads remain available in the Windows version.</string>
+    <string name="download_service">Download service is running.</string>
+    <string name="download_channel">Downloads</string>
+</resources>

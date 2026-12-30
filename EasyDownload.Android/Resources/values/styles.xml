@@ -1,0 +1,12 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/header_blue</item>
+        <item name="android:navigationBarColor">@color/header_blue</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+    <style name="FlatButton" parent="android:style/Widget.Material.Light.Button.Borderless">
+        <item name="android:textColor">@color/header_blue</item>
+    </style>
+</resources>

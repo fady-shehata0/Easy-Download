@@ -117,9 +117,35 @@ jobs:
           path: '**/TestResults/**/coverage.cobertura.xml'
           if-no-files-found: ignore
 
+  build-android:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Build compact Android APK
+        shell: pwsh
+        run: ./build-android.ps1
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyDownload-Android
+          path: dist/android/*.apk
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-android]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -132,6 +158,20 @@ jobs:
         with:
           name: EasyDownload-Windows
           path: release-assets
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: EasyDownload-Android
+          path: release-assets
+
+      - name: Add Android checksum
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem release-assets\*.apk | Select-Object -First 1
+          if ($null -eq $apk) { throw "Android APK was not downloaded." }
+          $hash = (Get-FileHash -LiteralPath $apk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($apk.Name)" | Add-Content -Encoding ascii release-assets\SHA256SUMS.txt
 
       - name: Publish GitHub Release
         shell: pwsh

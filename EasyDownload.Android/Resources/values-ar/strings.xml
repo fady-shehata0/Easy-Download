@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">إيزي داونلود</string>
+    <string name="app_tagline">تنزيل بسيط ومتوافق مع قارئات الشاشة</string>
+    <string name="version_short">الإصدار 2.2.0</string>
+    <string name="new_download">تنزيل جديد</string>
+    <string name="download_hint">الصق رابط ملف مباشر HTTP أو HTTPS ثم ابدأ التنزيل.</string>
+    <string name="link_label">رابط الملف (HTTP/HTTPS)</string>
+    <string name="link_placeholder">https://example.com/file.zip</string>
+    <string name="storage_note">تُحفظ الملفات في Downloads/EasyDownload مع إمكانية استئناف الملفات الجزئية.</string>
+    <string name="start_download">بدء التنزيل</string>
+    <string name="download_list">قائمة التنزيلات</string>
+    <string name="download_list_empty">لا توجد تنزيلات بعد.</string>
+    <string name="history">سجل التنزيلات</string>
+    <string name="history_empty">لا توجد تنزيلات مكتملة أو فاشلة بعد.</string>
+    <string name="settings">الإعدادات</string>
+    <string name="about">حول البرنامج</string>
+    <string name="close">إغلاق</string>
+    <string name="developer">المطور</string>
+    <string name="direct_download_note">هذه النسخة الخفيفة من Android تدعم الروابط المباشرة HTTP/HTTPS من دون تضمين Python أو yt-dlp أو FFmpeg.</string>
+    <string name="github">GitHub</string>
+    <string name="ready">جاهز.</string>
+    <string name="invalid_url">أدخل رابط HTTP أو HTTPS كاملاً.</string>
+    <string name="download_queued">تمت إضافة التنزيل إلى القائمة.</string>
+    <string name="shared_link_added">تمت إضافة الرابط المشارك.</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="resume">استئناف</string>
+    <string name="cancel">إلغاء</string>
+    <string name="share">مشاركة الملف</string>
+    <string name="arabic">العربية</string>
+    <string name="english">الإنجليزية</string>
+    <string name="open_browser">فتح في المتصفح</string>
+    <string name="media_site_title">محرك مواقع الوسائط</string>
+    <string name="media_site_message">للحفاظ على صغر حجم APK لا تتضمن نسخة Android محرك yt-dlp أو FFmpeg. تعمل الروابط المباشرة هنا، بينما يظل تنزيل مواقع الوسائط متاحاً في نسخة Windows.</string>
+    <string name="download_service">خدمة التنزيل تعمل.</string>
+    <string name="download_channel">التنزيلات</string>
+</resources>
