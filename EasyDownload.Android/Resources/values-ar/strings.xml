@@ -99,6 +99,7 @@
     <string name="engine_updated">تم تحديث محرك الوسائط بنجاح.</string>
     <string name="engine_update_failed">تعذر تحديث محرك الوسائط. تحقق من الشبكة وحاول مرة أخرى.</string>
     <string name="app_up_to_date">أنت تستخدم أحدث إصدار من التطبيق.</string>
+    <string name="update_check_failed">تعذر التحقق من التحديث. تأكد من الإنترنت ثم اضغط التحقق مرة أخرى.</string>
     <string name="folder_saved">تم تغيير مجلد التنزيل إلى %1$s.</string>
     <string name="file_actions">إجراءات الملف</string>
     <string name="delete_file">حذف الملف</string>

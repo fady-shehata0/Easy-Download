@@ -99,6 +99,7 @@
     <string name="engine_updated">Media engine updated successfully.</string>
     <string name="engine_update_failed">Could not update the media engine. Check the network and try again.</string>
     <string name="app_up_to_date">You are using the latest app version.</string>
+    <string name="update_check_failed">Could not check for updates. Check your internet connection and press check again.</string>
     <string name="folder_saved">Download folder changed to %1$s.</string>
     <string name="file_actions">File actions</string>
     <string name="delete_file">Delete file</string>

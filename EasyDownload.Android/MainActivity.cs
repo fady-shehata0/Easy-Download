@@ -4,6 +4,7 @@ using Android.OS;
 using Android.Provider;
 using Android.Views;
 using Android.Widget;
+using EasyDownload.Mobile.Core;
 using EasyDownload.Mobile.Models;
 using EasyDownload.Mobile.Services;
 using Locale = Java.Util.Locale;
@@ -680,14 +681,17 @@ public sealed class MainActivity : Activity
                 _updateButton.Visibility = ViewStates.Visible;
                 _updateButton.ContentDescription =
                     GetString(Resource.String.update_available) + " " + _availableUpdate.Version;
+                Announce(_updateButton.ContentDescription);
             });
         }
-        catch (System.OperationCanceledException)
+        catch (System.OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("EasyDownload", $"Update check failed: {ex}");
+            if (announceUpToDate)
+                RunOnUiThread(() => Announce(GetString(Resource.String.update_check_failed)));
         }
     }
 

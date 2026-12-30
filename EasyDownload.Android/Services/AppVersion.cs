@@ -17,18 +17,6 @@ public static class AppVersion
             : package.VersionCode;
     }
 
-    public static int FromName(string version)
-    {
-        var core = version.Trim().TrimStart('v').Split('-', '+')[0];
-        var parts = core.Split('.');
-        if (parts.Length is < 2 or > 3 ||
-            !int.TryParse(parts[0], out var major) ||
-            !int.TryParse(parts[1], out var minor) ||
-            !int.TryParse(parts.Length == 3 ? parts[2] : "0", out var patch))
-            throw new FormatException($"Invalid version '{version}'.");
-        return checked((major * 1_000_000) + (minor * 1_000) + patch);
-    }
-
     private static PackageInfo PackageInfo(Context context)
     {
         var manager = context.PackageManager
