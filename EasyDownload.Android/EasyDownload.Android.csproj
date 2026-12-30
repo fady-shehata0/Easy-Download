@@ -10,10 +10,9 @@
     <ApplicationTitle>Easy Download</ApplicationTitle>
     <RootNamespace>EasyDownload.Mobile</RootNamespace>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <AndroidLinkMode Condition="'$(Configuration)' == 'Release'">Full</AndroidLinkMode>
     <AndroidUseFastDeployment Condition="'$(Configuration)' == 'Debug'">true</AndroidUseFastDeployment>
     <RunAOTCompilation>false</RunAOTCompilation>
-    <TrimMode>full</TrimMode>
+    <TrimMode>partial</TrimMode>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\EasyDownload.YtDlp.Binding\EasyDownload.YtDlp.Binding.csproj" />
