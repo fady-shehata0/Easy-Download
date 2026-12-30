@@ -21,4 +21,8 @@
   <ItemGroup>
     <ProjectReference Include="..\EasyDownload\EasyDownload.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Platform-independent Android logic, tested here without an Android SDK. -->
+    <Compile Include="..\EasyDownload.Android\Core\*.cs" Link="AndroidCore\%(Filename).cs" />
+  </ItemGroup>
 </Project>
