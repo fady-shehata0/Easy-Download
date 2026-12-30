@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Android.Content;
+using EasyDownload.Mobile.Core;
 using EasyDownload.Mobile.Models;
 
 namespace EasyDownload.Mobile.Services;
@@ -40,7 +41,10 @@ public sealed class DownloadCoordinator
         }
         _history.AddRange(LoadHistory());
         foreach (var job in _jobs)
+        {
+            job.Error = ErrorMessages.Sanitize(job.Error, IsArabic);
             _lastStates[job.Id] = job.State;
+        }
         _persistenceTimer = new Timer(
             _ => PersistIfDirty(),
             null,
@@ -213,7 +217,8 @@ public sealed class DownloadCoordinator
                 {
                     job.State = JobState.Failed;
                     job.Status = "فشل / Failed";
-                    job.Error = FriendlyError(ex);
+                    global::Android.Util.Log.Error("EasyDownload", $"Download failed: {ex}");
+                    job.Error = ErrorMessages.Describe(ex, IsArabic);
                     AddHistory(job);
                 }
                 finally
@@ -320,16 +325,7 @@ public sealed class DownloadCoordinator
         }
     }
 
-    private static string FriendlyError(Exception ex)
-    {
-        if (ex is UserFacingDownloadException)
-            return ex.Message;
-        if (ex is HttpRequestException)
-            return "تعذر الاتصال أو تنزيل الملف. تحقق من الشبكة ثم أعد المحاولة. / Network error. Check the connection and retry.";
-        if (ex is IOException)
-            return "تعذر حفظ الملف. تحقق من مساحة التخزين وصلاحياته. / Could not save the file. Check storage space and permissions.";
-        return ex.Message;
-    }
+    private bool IsArabic => AppPreferences.GetLanguage(_context) == "ar";
 
     private List<PersistedDownloadJob> LoadQueue()
     {

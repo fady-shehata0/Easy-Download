@@ -127,7 +127,10 @@
     <string name="delete_file">حذف الملف</string>
     <string name="delete_file_confirm">حذف %1$s من الجهاز؟</string>
     <string name="deleted">تم حذف الملف.</string>
-    <string name="delete_error">تعذر حذف الملف.</string>
+    <string name="delete_error">تعذر حذف الملف. احذفه من تطبيق الملفات في الهاتف.</string>
+    <string name="share_file_error">تعذرت مشاركة الملف. تأكد أنه ما زال موجوداً ثم حاول مرة أخرى.</string>
+    <string name="open_link_error">لا يوجد تطبيق لفتح الرابط. ثبّت متصفحاً أو افتح هذا العنوان يدوياً: %1$s</string>
+    <string name="engine_version_error">تعذرت قراءة إصدار المحرك. أعد فتح التطبيق أو اضغط تحديث محرك الوسائط.</string>
     <string name="contact_message">اختر وسيلة التواصل.</string>
     <string name="telegram">تيليجرام</string>
     <string name="facebook">فيسبوك</string>

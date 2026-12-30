@@ -48,8 +48,7 @@ public sealed class DirectDownloadService
         if (responseMimeType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true ||
             responseMimeType?.Contains("xhtml", StringComparison.OrdinalIgnoreCase) == true)
         {
-            throw new UserFacingDownloadException(
-                "الرابط الذي أدخلته يعيد صفحة ويب أو صفحة تسجيل دخول، وليس ملفاً قابلاً للتنزيل. افتح الرابط وتحقق منه ثم جرّب رابط الملف المباشر.");
+            throw new DownloadException(DownloadErrorKind.NotAFile);
         }
 
         var append = existing > 0 && response.StatusCode == HttpStatusCode.PartialContent;
@@ -58,7 +57,7 @@ public sealed class DirectDownloadService
         var total = response.Content.Headers.ContentLength.HasValue
             ? response.Content.Headers.ContentLength.Value + existing
             : -1;
-        EnsureFreeSpace(total, received, job);
+        EnsureFreeSpace(total, received);
         job.TotalBytes = total;
         job.State = JobState.Downloading;
         job.Status = "جارٍ التنزيل / Downloading";
@@ -186,19 +185,13 @@ public sealed class DirectDownloadService
         return $"{value:0.##} {units[unit]}";
     }
 
-    private void EnsureFreeSpace(long total, long existing, DownloadJob job)
+    private void EnsureFreeSpace(long total, long existing)
     {
         var stat = new StatFs(_context.FilesDir!.AbsolutePath);
         var available = stat.AvailableBlocksLong * stat.BlockSizeLong;
         var required = total > 0 ? Math.Max(0, total - existing) : 50L * 1024 * 1024;
         var reserve = 20L * 1024 * 1024;
         if (available - required <= reserve)
-        {
-            job.Error =
-                $"لا توجد مساحة تخزين كافية. المطلوب تقريباً {FormatBytes(required)}، والمساحة المتاحة {FormatBytes(available)}.";
-            throw new UserFacingDownloadException(job.Error);
-        }
+            throw new DownloadException(DownloadErrorKind.NoSpace, required, available);
     }
 }
-
-public sealed class UserFacingDownloadException(string message) : Exception(message);

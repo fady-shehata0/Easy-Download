@@ -127,7 +127,10 @@
     <string name="delete_file">Delete file</string>
     <string name="delete_file_confirm">Delete %1$s from the device?</string>
     <string name="deleted">File deleted.</string>
-    <string name="delete_error">The file could not be deleted.</string>
+    <string name="delete_error">The file could not be deleted. Delete it from the phone\'s Files app.</string>
+    <string name="share_file_error">The file could not be shared. Make sure it still exists and try again.</string>
+    <string name="open_link_error">No app can open this link. Install a browser or open this address yourself: %1$s</string>
+    <string name="engine_version_error">Could not read the engine version. Reopen the app or press Update media engine.</string>
     <string name="contact_message">Choose a contact method.</string>
     <string name="telegram">Telegram</string>
     <string name="facebook">Facebook</string>

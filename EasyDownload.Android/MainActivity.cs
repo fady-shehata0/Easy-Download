@@ -706,11 +706,19 @@ public sealed class MainActivity : Activity
     {
         if (string.IsNullOrWhiteSpace(entry.PublicUri))
             return;
-        var intent = new Intent(Intent.ActionSend);
-        intent.SetType(entry.MimeType ?? "*/*");
-        intent.PutExtra(Intent.ExtraStream, global::Android.Net.Uri.Parse(entry.PublicUri));
-        intent.AddFlags(ActivityFlags.GrantReadUriPermission);
-        StartActivity(Intent.CreateChooser(intent, GetString(Resource.String.share)));
+        try
+        {
+            var intent = new Intent(Intent.ActionSend);
+            intent.SetType(entry.MimeType ?? "*/*");
+            intent.PutExtra(Intent.ExtraStream, global::Android.Net.Uri.Parse(entry.PublicUri));
+            intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+            StartActivity(Intent.CreateChooser(intent, GetString(Resource.String.share)));
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", ex.ToString());
+            Announce(GetString(Resource.String.share_file_error));
+        }
     }
 
     private void ShowTopMenu()
@@ -862,7 +870,7 @@ public sealed class MainActivity : Activity
             global::Android.Util.Log.Error("EasyDownload", ex.ToString());
             RunOnUiThread(() =>
                 FindViewById<TextView>(Resource.Id.engine_version)!.Text =
-                    GetString(Resource.String.engine_update_failed));
+                    GetString(Resource.String.engine_version_error));
         }
     }
 
@@ -885,8 +893,18 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void OpenUrl(string url) =>
-        StartActivity(new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(url)));
+    private void OpenUrl(string url)
+    {
+        try
+        {
+            StartActivity(new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(url)));
+        }
+        catch (ActivityNotFoundException ex)
+        {
+            global::Android.Util.Log.Warn("EasyDownload", ex.ToString());
+            Announce(GetString(Resource.String.open_link_error, url));
+        }
+    }
 
     private enum Tab
     {

@@ -3,6 +3,7 @@ using Android.OS;
 using Android.Webkit;
 using Com.Yausername.Ffmpeg;
 using Com.Yausername.Youtubedl_android;
+using EasyDownload.Mobile.Core;
 using EasyDownload.Mobile.Models;
 
 namespace EasyDownload.Mobile.Services;
@@ -29,7 +30,7 @@ public sealed class MediaDownloadService
 
         // yt-dlp needs plain File access, which scoped storage only grants inside the app's own folders.
         var storageRoot = _context.GetExternalFilesDir(null) ?? _context.FilesDir
-            ?? throw new UserFacingDownloadException("تعذر الوصول إلى مساحة التطبيق. أعد تشغيل الهاتف ثم حاول مرة أخرى.");
+            ?? throw new DownloadException(DownloadErrorKind.AppStorage);
         var workFolder = Path.Combine(storageRoot.AbsolutePath, "media", job.Id.ToString("N"));
         Directory.CreateDirectory(workFolder);
         job.TemporaryPath = workFolder;
@@ -69,21 +70,21 @@ public sealed class MediaDownloadService
             ProgressChanged?.Invoke(job);
         });
 
-        var info = await Task.Run(() => YoutubeDL.Instance.GetInfo(job.Url), ct).ConfigureAwait(false);
+        var info = await RunEngineAsync(() => YoutubeDL.Instance.GetInfo(job.Url), ct).ConfigureAwait(false);
         job.Name = info.Title ?? job.Name;
         job.State = JobState.Downloading;
         job.Status = "جارٍ تنزيل الوسائط / Downloading media";
         ProgressChanged?.Invoke(job);
 
-        var response = await Task.Run(
+        var response = await RunEngineAsync(
             () => YoutubeDL.Instance.Execute(request, job.EngineProcessId, true, callback),
             CancellationToken.None).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (response.ExitCode != 0)
-            throw new UserFacingDownloadException(TranslateEngineError(response.Err));
+            throw new DownloadException(ErrorMessages.ClassifyEngine(response.Err));
 
         var outputFile = FindOutput(workFolder)
-            ?? throw new UserFacingDownloadException("اكتمل المحرك لكن ملف الإخراج غير موجود. حدّث المحرك ثم أعد المحاولة.");
+            ?? throw new DownloadException(DownloadErrorKind.OutputMissing);
 
         job.Name = outputFile.Name;
         job.MimeType = MimeTypeMap.Singleton?.GetMimeTypeFromExtension(
@@ -188,26 +189,18 @@ public sealed class MediaDownloadService
         }
     }
 
-    private static string TranslateEngineError(string error)
+    // youtubedl-android throws with yt-dlp's stderr as the message.
+    private static async Task<T> RunEngineAsync<T>(Func<T> action, CancellationToken ct)
     {
-        if (error.Contains("Sign in to confirm", StringComparison.OrdinalIgnoreCase) ||
-            error.Contains("bot", StringComparison.OrdinalIgnoreCase))
-            return "الموقع رفض الطلب الآلي. حدّث المحرك، أو استخدم كوكيز عبر خيار الحساب، ثم أعد المحاولة.";
-        if (error.Contains("only works when logged-in", StringComparison.OrdinalIgnoreCase) ||
-            error.Contains("Sign in", StringComparison.OrdinalIgnoreCase) ||
-            error.Contains("login required", StringComparison.OrdinalIgnoreCase))
-            return "الموقع يتطلب تسجيل دخول أو حساباً للوصول إلى هذا المحتوى. استخدم رابطاً عاماً متاحاً بدون تسجيل.";
-        if (error.Contains("private", StringComparison.OrdinalIgnoreCase))
-            return "هذا المحتوى خاص أو يتطلب صلاحية دخول.";
-        if (error.Contains("not available", StringComparison.OrdinalIgnoreCase))
-            return "المحتوى لم يعد متاحاً في هذا الموقع.";
-        if (error.Contains("unavailable", StringComparison.OrdinalIgnoreCase))
-            return "هذا الفيديو غير متاح، وربما حُذف أو أصبح خاصاً أو محظوراً في المنطقة.";
-        if (error.Contains("ffmpeg", StringComparison.OrdinalIgnoreCase))
-            return "تعذر معالجة الصوت أو دمج الفيديو. حدّث محرك الوسائط ثم أعد المحاولة.";
-        return string.IsNullOrWhiteSpace(error)
-            ? "تعذر تنزيل الوسائط من هذا الرابط."
-            : error[..Math.Min(error.Length, 600)];
+        try
+        {
+            return await Task.Run(action, ct).ConfigureAwait(false);
+        }
+        catch (Java.Lang.Exception ex) when (!ct.IsCancellationRequested)
+        {
+            global::Android.Util.Log.Error("EasyDownload", $"Engine failed: {ex.Message}");
+            throw new DownloadException(ErrorMessages.ClassifyEngine(ex.Message), inner: ex);
+        }
     }
 
     private static void EnsureFreeSpace(string folder)
@@ -215,8 +208,7 @@ public sealed class MediaDownloadService
         var stat = new StatFs(folder);
         var available = stat.AvailableBlocksLong * stat.BlockSizeLong;
         if (available < 100L * 1024 * 1024)
-            throw new UserFacingDownloadException(
-                $"المساحة الحرة قليلة جداً ({FormatBytes(available)}). حرّر مساحة قبل بدء تنزيل الوسائط.");
+            throw new DownloadException(DownloadErrorKind.NoSpace, availableBytes: available);
     }
 
     private static string FormatBytes(long bytes)
