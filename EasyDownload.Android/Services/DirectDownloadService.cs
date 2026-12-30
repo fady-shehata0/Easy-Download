@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Android.Content;
+using Android.OS;
 using Android.Webkit;
 using EasyDownload.Mobile.Models;
 
@@ -9,7 +10,7 @@ namespace EasyDownload.Mobile.Services;
 
 public sealed class DirectDownloadService
 {
-    private static readonly HttpClient Http = CreateClient();
+    private readonly HttpClient _http;
     private readonly Context _context;
     private readonly AndroidFileStore _fileStore;
 
@@ -19,6 +20,7 @@ public sealed class DirectDownloadService
     {
         _context = context.ApplicationContext ?? context;
         _fileStore = new AndroidFileStore(_context);
+        _http = CreateClient(_context);
     }
 
     public async Task RunAsync(DownloadJob job, CancellationToken ct)
@@ -31,7 +33,7 @@ public sealed class DirectDownloadService
         name = Sanitize(name);
         job.Name = name;
         var safeId = job.Id.ToString("N");
-        var temporaryFolder = Path.Combine(_context.CacheDir!.AbsolutePath, "downloads");
+        var temporaryFolder = Path.Combine(_context.FilesDir!.AbsolutePath, "downloads");
         Directory.CreateDirectory(temporaryFolder);
         job.TemporaryPath = Path.Combine(temporaryFolder, safeId + ".part");
 
@@ -39,8 +41,16 @@ public sealed class DirectDownloadService
         using var request = new HttpRequestMessage(HttpMethod.Get, job.Url);
         if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
 
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+
+        var responseMimeType = response.Content.Headers.ContentType?.MediaType;
+        if (responseMimeType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true ||
+            responseMimeType?.Contains("xhtml", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            throw new UserFacingDownloadException(
+                "الرابط الذي أدخلته يعيد صفحة ويب أو صفحة تسجيل دخول، وليس ملفاً قابلاً للتنزيل. افتح الرابط وتحقق منه ثم جرّب رابط الملف المباشر.");
+        }
 
         var append = existing > 0 && response.StatusCode == HttpStatusCode.PartialContent;
         if (!append) existing = 0;
@@ -48,6 +58,7 @@ public sealed class DirectDownloadService
         var total = response.Content.Headers.ContentLength.HasValue
             ? response.Content.Headers.ContentLength.Value + existing
             : -1;
+        EnsureFreeSpace(total, received, job);
         job.TotalBytes = total;
         job.State = JobState.Downloading;
         job.Status = "جارٍ التنزيل / Downloading";
@@ -88,7 +99,7 @@ public sealed class DirectDownloadService
         }
 
         UpdateProgress(job, received, total, 0);
-        job.MimeType = response.Content.Headers.ContentType?.MediaType
+        job.MimeType = responseMimeType
             ?? MimeTypeMap.Singleton?.GetMimeTypeFromExtension(Path.GetExtension(name).TrimStart('.'))
             ?? "application/octet-stream";
         var stored = await _fileStore.PublishAsync(job.TemporaryPath, name, job.MimeType, ct).ConfigureAwait(false);
@@ -102,7 +113,7 @@ public sealed class DirectDownloadService
         ProgressChanged?.Invoke(job);
     }
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(Context context)
     {
         var handler = new HttpClientHandler
         {
@@ -111,16 +122,16 @@ public sealed class DirectDownloadService
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromHours(6) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "Mozilla/5.0 (Linux; Android 14) EasyDownload/2.2.0");
+            $"Mozilla/5.0 (Linux; Android 14) EasyDownload/{AppVersion.Name(context)}");
         return client;
     }
 
-    private static async Task<string> ResolveFileNameAsync(string url, CancellationToken ct)
+    private async Task<string> ResolveFileNameAsync(string url, CancellationToken ct)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Head, url);
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
@@ -130,7 +141,7 @@ public sealed class DirectDownloadService
                     return Uri.UnescapeDataString(candidate.Trim('"', '\'', ' '));
             }
         }
-        catch (OperationCanceledException)
+        catch (System.OperationCanceledException)
         {
             throw;
         }
@@ -181,4 +192,20 @@ public sealed class DirectDownloadService
         }
         return $"{value:0.##} {units[unit]}";
     }
+
+    private void EnsureFreeSpace(long total, long existing, DownloadJob job)
+    {
+        var stat = new StatFs(_context.FilesDir!.AbsolutePath);
+        var available = stat.AvailableBlocksLong * stat.BlockSizeLong;
+        var required = total > 0 ? Math.Max(0, total - existing) : 50L * 1024 * 1024;
+        var reserve = 20L * 1024 * 1024;
+        if (available - required <= reserve)
+        {
+            job.Error =
+                $"لا توجد مساحة تخزين كافية. المطلوب تقريباً {FormatBytes(required)}، والمساحة المتاحة {FormatBytes(available)}.";
+            throw new UserFacingDownloadException(job.Error);
+        }
+    }
 }
+
+public sealed class UserFacingDownloadException(string message) : Exception(message);

@@ -2,7 +2,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
-    [string]$OutputDirectory = "dist\android"
+    [string]$OutputDirectory = "dist\android",
+    [switch]$AllowDebugSigning
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,27 +15,92 @@ if ([string]::IsNullOrWhiteSpace($version)) {
     throw "ApplicationDisplayVersion was not found in the Android project."
 }
 
-dotnet restore $project
-if ($LASTEXITCODE -ne 0) {
-    throw "Android restore failed."
+$parts = $version.Split('-', 2)[0].Split('.')
+if ($parts.Count -lt 2 -or $parts.Count -gt 3) {
+    throw "ApplicationDisplayVersion must be major.minor[.patch]."
 }
+$major = [int]$parts[0]
+$minor = [int]$parts[1]
+$patch = if ($parts.Count -eq 3) { [int]$parts[2] } else { 0 }
+$versionCode = ($major * 1000000) + ($minor * 1000) + $patch
+Write-Host "Android version: $version (versionCode $versionCode)"
 
-dotnet build $project -c $Configuration --no-restore -p:AndroidPackageFormat=apk
-if ($LASTEXITCODE -ne 0) {
-    throw "Android build failed."
+$temporaryKeyStore = $null
+$buildArguments = @(
+    "build"
+    $project
+    "-c"
+    $Configuration
+    "--no-restore"
+    "-p:AndroidPackageFormat=apk"
+    "-p:ApplicationVersion=$versionCode"
+)
+
+try {
+    if ($Configuration -eq "Release") {
+        $keyStoreBase64 = $env:EASYDOWNLOAD_ANDROID_KEYSTORE_BASE64
+        $keyStorePath = $env:EASYDOWNLOAD_ANDROID_KEYSTORE_PATH
+        $keyStorePassword = $env:EASYDOWNLOAD_ANDROID_KEYSTORE_PASSWORD
+        $keyAlias = $env:EASYDOWNLOAD_ANDROID_KEY_ALIAS
+        $keyPassword = $env:EASYDOWNLOAD_ANDROID_KEY_PASSWORD
+
+        if ([string]::IsNullOrWhiteSpace($keyStorePath) -and -not [string]::IsNullOrWhiteSpace($keyStoreBase64)) {
+            $temporaryKeyStore = Join-Path ([IO.Path]::GetTempPath()) "EasyDownload-$([Guid]::NewGuid().ToString('N')).keystore"
+            [IO.File]::WriteAllBytes($temporaryKeyStore, [Convert]::FromBase64String($keyStoreBase64))
+            $keyStorePath = $temporaryKeyStore
+        }
+
+        $hasSigningData = -not [string]::IsNullOrWhiteSpace($keyStorePath) -and
+            -not [string]::IsNullOrWhiteSpace($keyStorePassword) -and
+            -not [string]::IsNullOrWhiteSpace($keyAlias) -and
+            -not [string]::IsNullOrWhiteSpace($keyPassword)
+        if (-not $hasSigningData) {
+            if (-not $AllowDebugSigning) {
+                throw "Release requires a stable keystore. Set EASYDOWNLOAD_ANDROID_KEYSTORE_BASE64/PATH, EASYDOWNLOAD_ANDROID_KEYSTORE_PASSWORD, EASYDOWNLOAD_ANDROID_KEY_ALIAS and EASYDOWNLOAD_ANDROID_KEY_PASSWORD."
+            }
+        }
+        else {
+            $resolvedKeyStore = (Resolve-Path -LiteralPath $keyStorePath).Path
+            $repositoryRoot = (Resolve-Path -LiteralPath $PSScriptRoot).Path.TrimEnd('\')
+            if ($resolvedKeyStore.StartsWith($repositoryRoot + "\", [StringComparison]::OrdinalIgnoreCase)) {
+                throw "The Android keystore must be outside the repository."
+            }
+            $buildArguments += @(
+                "-p:AndroidKeyStore=true"
+                "-p:AndroidSigningKeyStore=$resolvedKeyStore"
+                "-p:AndroidSigningStorePass=pass:$keyStorePassword"
+                "-p:AndroidSigningKeyAlias=$keyAlias"
+                "-p:AndroidSigningKeyPass=pass:$keyPassword"
+            )
+        }
+    }
+
+    dotnet restore $project
+    if ($LASTEXITCODE -ne 0) {
+        throw "Android restore failed."
+    }
+    dotnet @buildArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Android build failed."
+    }
+
+    $packageRoot = Join-Path $PSScriptRoot "EasyDownload.Android\bin\$Configuration\net10.0-android"
+    $source = Get-ChildItem -LiteralPath $packageRoot -File -Filter "*-Signed.apk" |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+    if ($null -eq $source) {
+        throw "The signed APK was not produced."
+    }
+
+    $output = Join-Path $PSScriptRoot $OutputDirectory
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+    $destination = Join-Path $output "EasyDownload-Android-$version.apk"
+    Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
+    $sizeMb = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
+    Write-Host "Android APK: $destination ($sizeMb MB)"
 }
-
-$packageRoot = Join-Path $PSScriptRoot "EasyDownload.Android\bin\$Configuration\net10.0-android"
-$source = Get-ChildItem -LiteralPath $packageRoot -File -Filter "*-Signed.apk" |
-    Sort-Object LastWriteTimeUtc -Descending |
-    Select-Object -First 1
-if ($null -eq $source) {
-    throw "The signed APK was not produced."
+finally {
+    if ($null -ne $temporaryKeyStore -and (Test-Path -LiteralPath $temporaryKeyStore)) {
+        Remove-Item -LiteralPath $temporaryKeyStore -Force
+    }
 }
-
-$output = Join-Path $PSScriptRoot $OutputDirectory
-New-Item -ItemType Directory -Force -Path $output | Out-Null
-$destination = Join-Path $output "EasyDownload-Android-$version.apk"
-Copy-Item -LiteralPath $source.FullName -Destination $destination -Force
-$sizeMb = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
-Write-Host "Android APK: $destination ($sizeMb MB)"

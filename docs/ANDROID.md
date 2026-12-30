@@ -31,7 +31,41 @@ dotnet workload install android
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-The APK is written to `dist\android\EasyDownload-Android-2.2.0.apk`.
+The APK is written to `dist\android\EasyDownload-Android-2.2.1.apk`.
 
-The repository workflow emits an installable development-signed sideload APK.
-Configure a private release keystore before distributing through an app store.
+## Stable signing
+
+Release builds require a persistent keystore. Configure these repository secrets:
+
+- `EASYDOWNLOAD_ANDROID_KEYSTORE_BASE64`
+- `EASYDOWNLOAD_ANDROID_KEYSTORE_PASSWORD`
+- `EASYDOWNLOAD_ANDROID_KEY_ALIAS`
+- `EASYDOWNLOAD_ANDROID_KEY_PASSWORD`
+
+The build script decodes the keystore only to the system temporary directory,
+uses it for the Release APK, and deletes it when the build finishes. A keystore
+inside the repository is rejected.
+
+The Android `versionCode` is calculated from `ApplicationDisplayVersion` as
+`major * 1,000,000 + minor * 1,000 + patch`, so `2.2.1` becomes `2002001`.
+
+`build-android.ps1 -AllowDebugSigning` is intended only for local development;
+GitHub Actions never uses that switch.
+
+## Updates
+
+The application checks `releases/latest` on startup without a token. It derives
+the release version code from the tag and shows an update button when a newer
+APK release exists.
+
+## Persistence and accessibility
+
+- Progress updates patch existing Android views instead of rebuilding the list.
+- Queue JSON is persisted immediately for queue/state changes and at most once
+  every five seconds while progress is changing.
+- Paused partial downloads are stored under `FilesDir/downloads`, not the
+  system-clearable cache.
+- Available internal storage is checked before network streaming starts.
+- Completed and canceled entries leave the active list; completed files can be
+  opened from history.
+- HTML and XHTML responses are rejected before they can be saved as files.

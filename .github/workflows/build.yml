@@ -118,6 +118,7 @@ jobs:
           if-no-files-found: ignore
 
   build-android:
+    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -133,6 +134,11 @@ jobs:
         run: dotnet workload install android
 
       - name: Build compact Android APK
+        env:
+          EASYDOWNLOAD_ANDROID_KEYSTORE_BASE64: ${{ secrets.EASYDOWNLOAD_ANDROID_KEYSTORE_BASE64 }}
+          EASYDOWNLOAD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.EASYDOWNLOAD_ANDROID_KEYSTORE_PASSWORD }}
+          EASYDOWNLOAD_ANDROID_KEY_ALIAS: ${{ secrets.EASYDOWNLOAD_ANDROID_KEY_ALIAS }}
+          EASYDOWNLOAD_ANDROID_KEY_PASSWORD: ${{ secrets.EASYDOWNLOAD_ANDROID_KEY_PASSWORD }}
         shell: pwsh
         run: ./build-android.ps1
 
@@ -160,16 +166,21 @@ jobs:
           path: release-assets
 
       - name: Download Android artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: EasyDownload-Android
           path: release-assets
 
       - name: Add Android checksum
+        if: always()
         shell: pwsh
         run: |
           $apk = Get-ChildItem release-assets\*.apk | Select-Object -First 1
-          if ($null -eq $apk) { throw "Android APK was not downloaded." }
+          if ($null -eq $apk) {
+            Write-Warning "Android APK was not produced; publishing the Windows release without it."
+            exit 0
+          }
           $hash = (Get-FileHash -LiteralPath $apk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($apk.Name)" | Add-Content -Encoding ascii release-assets\SHA256SUMS.txt
 

@@ -109,13 +109,19 @@ flowchart LR
 ```
 
 - `MainActivity` provides the Arabic/English home, download cards, history,
-  settings, sharing, and live status announcements.
+  settings, file opening, update checks, and live status announcements.
 - `DownloadForegroundService` keeps direct downloads active when the app moves
   to the background and reports progress through a persistent notification.
-- `DirectDownloadService` streams resumable HTTP content to an app cache partial
-  file before atomically publishing it to `Downloads/EasyDownload`.
-- JSON persistence uses generated metadata so full trimming does not need a
-  reflection-based serializer.
+- `DirectDownloadService` streams resumable HTTP content to a durable
+  `FilesDir` partial file, verifies the response content type and available
+  space, then publishes it to `Downloads/EasyDownload`.
+- Progress updates patch existing view references. JSON persistence uses
+  generated metadata, writes state transitions immediately, and throttles
+  progress-only writes to five seconds.
+- `AppUpdateService` checks GitHub Releases and derives a comparable
+  `versionCode` from the latest version tag.
+- Release `versionCode` is derived by `build-android.ps1`. GitHub Actions signs
+  with a persistent keystore secret stored only in runner temporary storage.
 - The initial Android target supports direct files only. Python, yt-dlp and
   FFmpeg are deliberately excluded from the APK to keep it compact; media-site
   extraction remains in the Windows application.

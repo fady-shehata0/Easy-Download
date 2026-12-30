@@ -6,8 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.fadyshehata.easydownload</ApplicationId>
-    <ApplicationVersion>2</ApplicationVersion>
-    <ApplicationDisplayVersion>2.2.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>2.2.1</ApplicationDisplayVersion>
     <ApplicationTitle>Easy Download</ApplicationTitle>
     <RootNamespace>EasyDownload.Mobile</RootNamespace>
     <AndroidPackageFormat>apk</AndroidPackageFormat>

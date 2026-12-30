@@ -38,4 +38,6 @@ public sealed class HistoryEntry
     public string Name { get; set; } = "";
     public string Url { get; set; } = "";
     public string Status { get; set; } = "";
+    public string PublicUri { get; set; } = "";
+    public string MimeType { get; set; } = "";
 }

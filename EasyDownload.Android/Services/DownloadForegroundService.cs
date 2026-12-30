@@ -29,7 +29,8 @@ public sealed class DownloadForegroundService : Service
         base.OnCreate();
         CreateNotificationChannel();
         _coordinator = DownloadCoordinator.GetOrCreate(ApplicationContext!);
-        _coordinator.Changed += UpdateNotification;
+        _coordinator.JobChanged += OnJobChanged;
+        _coordinator.CollectionChanged += UpdateNotification;
         StartForeground(NotificationId, BuildNotification());
     }
 
@@ -45,7 +46,10 @@ public sealed class DownloadForegroundService : Service
     public override void OnDestroy()
     {
         if (_coordinator is not null)
-            _coordinator.Changed -= UpdateNotification;
+        {
+            _coordinator.JobChanged -= OnJobChanged;
+            _coordinator.CollectionChanged -= UpdateNotification;
+        }
         _lifetime.Cancel();
         base.OnDestroy();
     }
@@ -70,6 +74,8 @@ public sealed class DownloadForegroundService : Service
         var manager = (NotificationManager)GetSystemService(NotificationService)!;
         manager.Notify(NotificationId, BuildNotification());
     }
+
+    private void OnJobChanged(Models.DownloadJob _) => UpdateNotification();
 
     private Notification BuildNotification()
     {

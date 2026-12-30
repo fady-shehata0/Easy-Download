@@ -1,5 +1,14 @@
 # سجل التغييرات | Changelog
 
+## 2.2.1 — 2026-12-30
+
+### Android
+- Fixed the startup crash caused by missing toolbar-button layout dimensions.
+- Reused download cards during progress updates and throttled queue persistence to five seconds.
+- Moved resumable partial files from clearable cache to `FilesDir`, with a free-space check before streaming.
+- Added stable-keystore Release signing, automatically calculated `versionCode`, HTML-response rejection, update checks and history file opening.
+- Moved completed and canceled jobs out of the active list without discarding their history.
+
 ## 2.2.0 — 2026-12-30
 
 ### Accessibility and reliability

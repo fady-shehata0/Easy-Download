@@ -14,25 +14,35 @@ public sealed class DownloadCoordinator
     private readonly SemaphoreSlim _queueGate = new(1, 1);
     private readonly string _statePath;
     private readonly string _historyPath;
+    private readonly object _collectionSync = new();
+    private readonly List<DownloadJob> _jobs = [];
+    private readonly List<HistoryEntry> _history = [];
+    private readonly Dictionary<Guid, JobState> _lastStates = [];
+    private readonly Timer _persistenceTimer;
+    private readonly object _persistenceSync = new();
+    private volatile bool _persistenceDirty;
 
     private DownloadCoordinator(Context context)
     {
         _context = context.ApplicationContext ?? context;
         _service = new DirectDownloadService(_context);
-        _service.ProgressChanged += job =>
-        {
-            Changed?.Invoke();
-            Persist();
-        };
+        _service.ProgressChanged += OnJobProgress;
         _statePath = Path.Combine(_context.FilesDir!.AbsolutePath, "queue.json");
         _historyPath = Path.Combine(_context.FilesDir!.AbsolutePath, "history.json");
-        Jobs = LoadQueue().Select(ToJob).ToList();
-        foreach (var job in Jobs.Where(job => job.State is JobState.Resolving or JobState.Downloading))
+        _jobs.AddRange(LoadQueue().Select(ToJob));
+        foreach (var job in _jobs.Where(job => job.State is JobState.Resolving or JobState.Downloading))
         {
             job.State = JobState.Paused;
             job.Status = "متوقف مؤقتاً / Paused";
         }
-        History = LoadHistory();
+        _history.AddRange(LoadHistory());
+        foreach (var job in _jobs)
+            _lastStates[job.Id] = job.State;
+        _persistenceTimer = new Timer(
+            _ => PersistIfDirty(),
+            null,
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(5));
     }
 
     public static DownloadCoordinator GetOrCreate(Context context)
@@ -43,22 +53,43 @@ public sealed class DownloadCoordinator
         }
     }
 
-    public List<DownloadJob> Jobs { get; }
-    public List<HistoryEntry> History { get; }
-    public event Action? Changed;
+    public IReadOnlyList<DownloadJob> Jobs
+    {
+        get
+        {
+            lock (_collectionSync)
+                return _jobs.ToList();
+        }
+    }
+
+    public IReadOnlyList<HistoryEntry> History
+    {
+        get
+        {
+            lock (_collectionSync)
+                return _history.ToList();
+        }
+    }
+    public event Action<DownloadJob>? JobChanged;
+    public event Action? CollectionChanged;
+
+    public void FlushPersistence() => PersistIfDirty();
 
     public void Enqueue(string url)
     {
+        var suggestedName = Path.GetFileName(new Uri(url).AbsolutePath);
         var job = new DownloadJob
         {
             Url = url,
-            Name = new Uri(url).Segments.LastOrDefault()?.Trim('/') ?? "download",
+            Name = string.IsNullOrWhiteSpace(suggestedName) ? "download" : suggestedName,
             State = JobState.Queued,
             Status = "في الانتظار / Queued"
         };
-        Jobs.Add(job);
-        Persist();
-        Changed?.Invoke();
+        lock (_collectionSync)
+            _jobs.Add(job);
+        _lastStates[job.Id] = job.State;
+        PersistImmediate();
+        CollectionChanged?.Invoke();
     }
 
     public void Pause(DownloadJob job)
@@ -67,8 +98,9 @@ public sealed class DownloadCoordinator
         job.Cancellation?.Cancel();
         job.State = JobState.Paused;
         job.Status = "متوقف مؤقتاً / Paused";
-        Persist();
-        Changed?.Invoke();
+        _lastStates[job.Id] = job.State;
+        PersistImmediate();
+        JobChanged?.Invoke(job);
     }
 
     public void Resume(DownloadJob job)
@@ -77,8 +109,9 @@ public sealed class DownloadCoordinator
         job.State = JobState.Queued;
         job.Status = "في الانتظار / Queued";
         job.Error = "";
-        Persist();
-        Changed?.Invoke();
+        _lastStates[job.Id] = job.State;
+        PersistImmediate();
+        JobChanged?.Invoke(job);
     }
 
     public void Cancel(DownloadJob job)
@@ -88,8 +121,12 @@ public sealed class DownloadCoordinator
         job.Status = "ملغى / Canceled";
         if (!string.IsNullOrWhiteSpace(job.TemporaryPath) && File.Exists(job.TemporaryPath))
             File.Delete(job.TemporaryPath);
-        Persist();
-        Changed?.Invoke();
+        AddHistory(job);
+        lock (_collectionSync)
+            _jobs.Remove(job);
+        _lastStates.Remove(job.Id);
+        PersistImmediate();
+        CollectionChanged?.Invoke();
     }
 
     public async Task ProcessQueueAsync(CancellationToken serviceToken)
@@ -99,13 +136,20 @@ public sealed class DownloadCoordinator
         {
             while (!serviceToken.IsCancellationRequested)
             {
-                var job = Jobs.FirstOrDefault(item => item.State == JobState.Queued);
+                DownloadJob? job;
+                lock (_collectionSync)
+                    job = _jobs.FirstOrDefault(item => item.State == JobState.Queued);
                 if (job is null) return;
                 job.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
                 try
                 {
                     await _service.RunAsync(job, job.Cancellation.Token).ConfigureAwait(false);
                     AddHistory(job);
+                    lock (_collectionSync)
+                        _jobs.Remove(job);
+                    _lastStates.Remove(job.Id);
+                    PersistImmediate();
+                    CollectionChanged?.Invoke();
                 }
                 catch (OperationCanceledException) when (job.State is JobState.Paused or JobState.Canceled)
                 {
@@ -126,8 +170,8 @@ public sealed class DownloadCoordinator
                 {
                     job.Cancellation?.Dispose();
                     job.Cancellation = null;
-                    Persist();
-                    Changed?.Invoke();
+                    PersistImmediate();
+                    JobChanged?.Invoke(job);
                 }
             }
         }
@@ -139,24 +183,52 @@ public sealed class DownloadCoordinator
 
     private void AddHistory(DownloadJob job)
     {
-        History.RemoveAll(entry => entry.Url == job.Url && entry.Name == job.Name);
-        History.Insert(0, new HistoryEntry
+        lock (_collectionSync)
         {
-            Date = DateTime.Now,
-            Name = job.Name,
-            Url = job.Url,
-            Status = job.Status
-        });
-        if (History.Count > 200)
-            History.RemoveRange(200, History.Count - 200);
+            _history.RemoveAll(entry => entry.Url == job.Url && entry.Name == job.Name);
+            _history.Insert(0, new HistoryEntry
+            {
+                Date = DateTime.Now,
+                Name = job.Name,
+                Url = job.Url,
+                Status = job.Status,
+                PublicUri = job.PublicUri,
+                MimeType = job.MimeType
+            });
+            if (_history.Count > 200)
+                _history.RemoveRange(200, _history.Count - 200);
+        }
         SaveHistory();
     }
 
-    private void Persist()
+    private void OnJobProgress(DownloadJob job)
     {
+        JobChanged?.Invoke(job);
+        if (!_lastStates.TryGetValue(job.Id, out var previousState) || previousState != job.State)
+        {
+            _lastStates[job.Id] = job.State;
+            PersistImmediate();
+        }
+        else
+        {
+            _persistenceDirty = true;
+        }
+    }
+
+    private void PersistIfDirty()
+    {
+        if (!_persistenceDirty) return;
+        PersistImmediate();
+    }
+
+    private void PersistImmediate()
+    {
+        List<DownloadJob> jobs;
+        lock (_collectionSync)
+            jobs = _jobs.ToList();
         var state = new PersistedQueue
         {
-            Jobs = Jobs.Where(job => job.State != JobState.Canceled)
+            Jobs = jobs.Where(job => job.State != JobState.Canceled)
                 .Select(job => new PersistedDownloadJob
                 {
                     Id = job.Id,
@@ -178,11 +250,27 @@ public sealed class DownloadCoordinator
                 })
                 .ToList()
         };
-        Save(_statePath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedQueue));
+        lock (_persistenceSync)
+        {
+            try
+            {
+                Save(_statePath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedQueue));
+                _persistenceDirty = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                global::Android.Util.Log.Error(
+                    "EasyDownload",
+                    $"Queue persistence failed: {ex}");
+                _persistenceDirty = true;
+            }
+        }
     }
 
     private static string FriendlyError(Exception ex)
     {
+        if (ex is UserFacingDownloadException)
+            return ex.Message;
         if (ex is HttpRequestException)
             return "تعذر الاتصال أو تنزيل الملف. تحقق من الشبكة ثم أعد المحاولة. / Network error. Check the connection and retry.";
         if (ex is IOException)
@@ -224,8 +312,20 @@ public sealed class DownloadCoordinator
 
     private void SaveHistory()
     {
-        var state = new PersistedHistory { Entries = History };
-        Save(_historyPath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedHistory));
+        var state = new PersistedHistory { Entries = History.ToList() };
+        lock (_persistenceSync)
+        {
+            try
+            {
+                Save(_historyPath, JsonSerializer.Serialize(state, MobileJsonContext.Default.PersistedHistory));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                global::Android.Util.Log.Error(
+                    "EasyDownload",
+                    $"History persistence failed: {ex}");
+            }
+        }
     }
 
     private static DownloadJob ToJob(PersistedDownloadJob value) => new()

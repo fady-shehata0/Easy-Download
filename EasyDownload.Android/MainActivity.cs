@@ -27,19 +27,30 @@ public sealed class MainActivity : Activity
     private Button? _startButton;
     private LinearLayout? _jobsContainer;
     private TextView? _statusText;
+    private Button? _updateButton;
+    private AppUpdateInfo? _availableUpdate;
+    private readonly Dictionary<Guid, JobCard> _cards = [];
 
     protected override void AttachBaseContext(Context? baseContext)
     {
         if (baseContext is null)
             throw new InvalidOperationException("Android base context is unavailable.");
 
-        var language = AppPreferences.GetLanguage(baseContext);
-        var locale = language == "ar" ? new Locale("ar") : (Locale.English ?? new Locale("en"));
-        Locale.Default = locale;
-        var configuration = new Android.Content.Res.Configuration(baseContext.Resources!.Configuration!);
-        configuration.SetLocale(locale);
-        configuration.SetLayoutDirection(locale);
-        base.AttachBaseContext(baseContext.CreateConfigurationContext(configuration));
+        try
+        {
+            var language = AppPreferences.GetLanguage(baseContext);
+            var locale = language == "ar" ? new Locale("ar") : (Locale.English ?? new Locale("en"));
+            Locale.Default = locale;
+            var configuration = new Android.Content.Res.Configuration(baseContext.Resources!.Configuration!);
+            configuration.SetLocale(locale);
+            configuration.SetLayoutDirection(locale);
+            base.AttachBaseContext(baseContext.CreateConfigurationContext(configuration));
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", ex.ToString());
+            base.AttachBaseContext(baseContext);
+        }
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -51,10 +62,14 @@ public sealed class MainActivity : Activity
         _startButton = FindViewById<Button>(Resource.Id.start_button);
         _jobsContainer = FindViewById<LinearLayout>(Resource.Id.jobs_container);
         _statusText = FindViewById<TextView>(Resource.Id.status_text);
+        _updateButton = FindViewById<Button>(Resource.Id.update_button);
 
         _coordinator = DownloadCoordinator.GetOrCreate(ApplicationContext!);
-        _coordinator.Changed += OnDownloadsChanged;
+        _coordinator.JobChanged += OnJobChanged;
+        _coordinator.CollectionChanged += OnDownloadsChanged;
         _startButton!.Click += (_, _) => StartDownload();
+        _updateButton!.Click += (_, _) => OpenUpdate();
+        FindViewById<TextView>(Resource.Id.version_badge)!.Text = AppVersion.Name(this);
 
         FindViewById<Button>(Resource.Id.history_button)!.Click += (_, _) => ShowHistory();
         FindViewById<Button>(Resource.Id.settings_button)!.Click += (_, _) => ShowSettings();
@@ -64,6 +79,7 @@ public sealed class MainActivity : Activity
         HandleSharedLink(Intent);
         RenderJobs();
         ResumePendingDownloads();
+        _ = CheckForUpdateAsync();
     }
 
     protected override void OnNewIntent(Intent? intent)
@@ -75,7 +91,11 @@ public sealed class MainActivity : Activity
     protected override void OnDestroy()
     {
         if (_coordinator is not null)
-            _coordinator.Changed -= OnDownloadsChanged;
+        {
+            _coordinator.JobChanged -= OnJobChanged;
+            _coordinator.CollectionChanged -= OnDownloadsChanged;
+            _coordinator.FlushPersistence();
+        }
         if (!_lifetime.IsCancellationRequested)
             _lifetime.Cancel();
         base.OnDestroy();
@@ -99,9 +119,8 @@ public sealed class MainActivity : Activity
 
         _coordinator!.Enqueue(url);
         _urlInput!.Text = "";
-        DownloadForegroundService.Start(ApplicationContext!);
+        StartDownloadService();
         Announce(GetString(Resource.String.download_queued));
-        RenderJobs();
     }
 
     private static bool IsMediaHost(string host) =>
@@ -128,15 +147,32 @@ public sealed class MainActivity : Activity
     private void OnDownloadsChanged() =>
         RunOnUiThread(RenderJobs);
 
+    private void OnJobChanged(DownloadJob job) =>
+        RunOnUiThread(() =>
+        {
+            if (_cards.TryGetValue(job.Id, out var card))
+                card.Update(job);
+        });
+
     private void RenderJobs()
     {
         if (_jobsContainer is null || _coordinator is null) return;
-        _jobsContainer.RemoveAllViews();
+        var activeIds = _coordinator.Jobs.Select(job => job.Id).ToHashSet();
+        foreach (var removed in _cards.Where(pair => !activeIds.Contains(pair.Key)).Select(pair => pair.Key).ToList())
+        {
+            _jobsContainer.RemoveView(_cards[removed].Root);
+            _cards.Remove(removed);
+        }
 
         foreach (var job in _coordinator.Jobs.OrderByDescending(job => job.CreatedAt))
         {
-            var card = BuildJobCard(job);
-            _jobsContainer.AddView(card);
+            if (!_cards.TryGetValue(job.Id, out var card))
+            {
+                card = BuildJobCard(job);
+                _cards[job.Id] = card;
+                _jobsContainer.AddView(card.Root, 0);
+            }
+            card.Update(job);
         }
 
         var empty = FindViewById<TextView>(Resource.Id.empty_downloads);
@@ -144,7 +180,7 @@ public sealed class MainActivity : Activity
             empty.Visibility = _coordinator.Jobs.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
     }
 
-    private View BuildJobCard(DownloadJob job)
+    private JobCard BuildJobCard(DownloadJob job)
     {
         var card = new LinearLayout(this)
         {
@@ -159,9 +195,12 @@ public sealed class MainActivity : Activity
         card.LayoutParameters = parameters;
         card.ContentDescription = BuildAccessibleSummary(job);
 
-        card.AddView(MakeText(job.Name, 17, true));
-        card.AddView(MakeText(job.Url, 13, false));
-        card.AddView(MakeText(job.Status, 14, false));
+        var name = MakeText(job.Name, 17, true);
+        var url = MakeText(job.Url, 13, false);
+        var status = MakeText(job.Status, 14, false);
+        card.AddView(name);
+        card.AddView(url);
+        card.AddView(status);
 
         var progress = new ProgressBar(this, null, Android.Resource.Attribute.ProgressBarStyleHorizontal)
         {
@@ -170,36 +209,28 @@ public sealed class MainActivity : Activity
             Indeterminate = job.State == JobState.Resolving
         };
         card.AddView(progress);
-        card.AddView(MakeText(job.ProgressText + "  " + job.DownloadedText + "  " + job.SpeedText, 13, false));
-
-        if (!string.IsNullOrWhiteSpace(job.Error))
-            card.AddView(MakeText(job.Error, 13, false));
-
+        var metrics = MakeText("", 13, false);
+        var error = MakeText("", 13, false);
+        card.AddView(metrics);
+        card.AddView(error);
         var actions = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        if (job.State is JobState.Downloading or JobState.Queued or JobState.Resolving)
+        var primary = MakeButton(GetString(Resource.String.pause), () =>
         {
-            actions.AddView(MakeButton(GetString(Resource.String.pause), () =>
-            {
-                _coordinator!.Pause(job);
-                DownloadForegroundService.Start(ApplicationContext!);
-            }));
-            actions.AddView(MakeButton(GetString(Resource.String.cancel), () => _coordinator!.Cancel(job)));
-        }
-        else if (job.State is JobState.Paused or JobState.Failed)
-        {
-            actions.AddView(MakeButton(GetString(Resource.String.resume), () =>
+            if (job.State is JobState.Paused or JobState.Failed)
             {
                 _coordinator!.Resume(job);
-                DownloadForegroundService.Start(ApplicationContext!);
-            }));
-            actions.AddView(MakeButton(GetString(Resource.String.cancel), () => _coordinator!.Cancel(job)));
-        }
-        else if (job.State == JobState.Completed)
-        {
-            actions.AddView(MakeButton(GetString(Resource.String.share), () => ShareJob(job)));
-        }
+                StartDownloadService();
+            }
+            else
+            {
+                _coordinator!.Pause(job);
+            }
+        });
+        var cancel = MakeButton(GetString(Resource.String.cancel), () => _coordinator!.Cancel(job));
+        actions.AddView(primary);
+        actions.AddView(cancel);
         card.AddView(actions);
-        return card;
+        return new JobCard(card, name, status, progress, metrics, error, primary);
     }
 
     private TextView MakeText(string text, float size, bool bold)
@@ -230,14 +261,36 @@ public sealed class MainActivity : Activity
     private static string BuildAccessibleSummary(DownloadJob job) =>
         $"{job.Name}. {job.Status}. {job.ProgressText}. {job.DownloadedText}. {job.SpeedText}";
 
-    private void ShareJob(DownloadJob job)
+    private sealed class JobCard(
+        LinearLayout root,
+        TextView name,
+        TextView status,
+        ProgressBar progress,
+        TextView metrics,
+        TextView error,
+        Button primary)
     {
-        if (string.IsNullOrWhiteSpace(job.PublicUri)) return;
-        var intent = new Intent(Intent.ActionSend);
-        intent.SetType(job.MimeType ?? "*/*");
-        intent.PutExtra(Intent.ExtraStream, global::Android.Net.Uri.Parse(job.PublicUri));
-        intent.AddFlags(ActivityFlags.GrantReadUriPermission);
-        StartActivity(Intent.CreateChooser(intent, GetString(Resource.String.share)));
+        private JobState? _lastState;
+        public LinearLayout Root { get; } = root;
+
+        public void Update(DownloadJob job)
+        {
+            name.Text = job.Name;
+            status.Text = job.Status;
+            progress.Progress = (int)job.Progress;
+            progress.Indeterminate = job.State == JobState.Resolving;
+            metrics.Text = $"{job.ProgressText}  {job.DownloadedText}  {job.SpeedText}".Trim();
+            error.Text = job.Error;
+            error.Visibility = string.IsNullOrWhiteSpace(job.Error) ? ViewStates.Gone : ViewStates.Visible;
+            primary.Text = job.State is JobState.Paused or JobState.Failed
+                ? primary.Context!.GetString(Resource.String.resume)
+                : primary.Context!.GetString(Resource.String.pause);
+            if (_lastState != job.State)
+            {
+                Root.ContentDescription = BuildAccessibleSummary(job);
+                _lastState = job.State;
+            }
+        }
     }
 
     private void Announce(string message)
@@ -250,7 +303,7 @@ public sealed class MainActivity : Activity
     private void ResumePendingDownloads()
     {
         if (_coordinator?.Jobs.Any(job => job.State == JobState.Queued) == true)
-            DownloadForegroundService.Start(ApplicationContext!);
+            StartDownloadService();
     }
 
     private void RequestNotificationPermission()
@@ -270,11 +323,21 @@ public sealed class MainActivity : Activity
     private void ShowHistory()
     {
         var entries = _coordinator?.History ?? [];
-        var message = entries.Count == 0
-            ? GetString(Resource.String.history_empty)
-            : string.Join("\n\n", entries.Select(entry =>
-                $"{entry.Date:yyyy-MM-dd HH:mm}\n{entry.Name}\n{entry.Status}"));
-        ShowDialog(GetString(Resource.String.history), message);
+        if (entries.Count == 0)
+        {
+            ShowDialog(GetString(Resource.String.history), GetString(Resource.String.history_empty));
+            return;
+        }
+
+        var labels = entries.Select(entry =>
+            string.IsNullOrWhiteSpace(entry.PublicUri)
+                ? $"{entry.Name}\n{entry.Status}"
+                : $"{entry.Name}\n{GetString(Resource.String.open)}").ToArray();
+        var dialog = new AlertDialog.Builder(this)!;
+        dialog.SetTitle(Resource.String.history);
+        dialog.SetItems(labels, (_, args) => OpenHistoryEntry(entries[args.Which]));
+        dialog.SetNegativeButton(Resource.String.close, (_, _) => { });
+        dialog.Show();
     }
 
     private void ShowSettings()
@@ -294,7 +357,7 @@ public sealed class MainActivity : Activity
 
     private void ShowAbout()
     {
-        var message = $"{GetString(Resource.String.app_name)} 2.2.0\n" +
+        var message = $"{GetString(Resource.String.app_name)} {AppVersion.Name(this)}\n" +
                       $"{GetString(Resource.String.developer)}: فادي شحاته (Fady Shehata)\n\n" +
                       GetString(Resource.String.direct_download_note);
         var dialog = new AlertDialog.Builder(this)!;
@@ -333,5 +396,75 @@ public sealed class MainActivity : Activity
         dialog.SetMessage(message);
         dialog.SetPositiveButton(Resource.String.close, (_, _) => { });
         dialog.Show();
+    }
+
+    private void StartDownloadService()
+    {
+        try
+        {
+            DownloadForegroundService.Start(ApplicationContext!);
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", ex.ToString());
+            Announce(GetString(Resource.String.service_start_error));
+        }
+    }
+
+    private void OpenHistoryEntry(HistoryEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.PublicUri))
+        {
+            Announce(entry.Status);
+            return;
+        }
+
+        try
+        {
+            var intent = new Intent(Intent.ActionView);
+            intent.SetDataAndType(
+                global::Android.Net.Uri.Parse(entry.PublicUri),
+                entry.MimeType ?? "application/octet-stream");
+            intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+            StartActivity(Intent.CreateChooser(intent, GetString(Resource.String.open)));
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("EasyDownload", ex.ToString());
+            Announce(GetString(Resource.String.open_file_error));
+        }
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        try
+        {
+            _availableUpdate = await new AppUpdateService()
+                .CheckAsync(this, _lifetime.Token)
+                .ConfigureAwait(false);
+            if (_availableUpdate is null) return;
+            RunOnUiThread(() =>
+            {
+                _updateButton!.Text = GetString(Resource.String.update_available);
+                _updateButton.Visibility = ViewStates.Visible;
+                _updateButton.ContentDescription =
+                    GetString(Resource.String.update_available) + " " + _availableUpdate.Version;
+            });
+        }
+        catch (System.OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("EasyDownload", $"Update check failed: {ex}");
+        }
+    }
+
+    private void OpenUpdate()
+    {
+        if (_availableUpdate is null) return;
+        StartActivity(new Intent(
+            Intent.ActionView,
+            global::Android.Net.Uri.Parse(_availableUpdate.DownloadUrl)));
     }
 }

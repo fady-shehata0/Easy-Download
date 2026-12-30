@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">إيزي داونلود</string>
     <string name="app_tagline">تنزيل بسيط ومتوافق مع قارئات الشاشة</string>
-    <string name="version_short">الإصدار 2.2.0</string>
     <string name="new_download">تنزيل جديد</string>
     <string name="download_hint">الصق رابط ملف مباشر HTTP أو HTTPS ثم ابدأ التنزيل.</string>
     <string name="link_label">رابط الملف (HTTP/HTTPS)</string>
@@ -33,4 +32,8 @@
     <string name="media_site_message">للحفاظ على صغر حجم APK لا تتضمن نسخة Android محرك yt-dlp أو FFmpeg. تعمل الروابط المباشرة هنا، بينما يظل تنزيل مواقع الوسائط متاحاً في نسخة Windows.</string>
     <string name="download_service">خدمة التنزيل تعمل.</string>
     <string name="download_channel">التنزيلات</string>
+    <string name="open">فتح الملف</string>
+    <string name="open_file_error">تعذر فتح الملف. تحقق من أنه ما زال موجوداً.</string>
+    <string name="service_start_error">تعذر بدء خدمة التنزيل. اترك التطبيق مفتوحاً ثم حاول مرة أخرى.</string>
+    <string name="update_available">يتوفر تحديث — ثبّت أحدث إصدار</string>
 </resources>
