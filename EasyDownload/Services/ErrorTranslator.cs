@@ -7,6 +7,7 @@ public static class ErrorTranslator
     private static readonly Rule[] Rules =
     [
         new("ErrorIncompleteDownload", "incomplete download", "response ended prematurely"),
+        new("ErrorWebPageNotFile", "web page returned instead of a file"),
         new("ErrorBotCheck", "sign in to confirm you're not a bot", "confirm you're not a bot", "not a bot"),
         new("ErrorContentExpired", "http error 410", "this content isn't available", "no longer available, try again later"),
         new("ErrorSsl", "certificate verify failed", "ssl: certificate", "ssl error"),

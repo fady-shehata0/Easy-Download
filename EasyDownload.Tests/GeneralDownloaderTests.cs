@@ -216,6 +216,15 @@ public sealed class GeneralDownloaderTests
     public void DownloadService_IsTransferComplete_RejectsShortFiles(long written, long expected, bool complete)
         => Assert.Equal(complete, DownloadService.IsTransferComplete(written, expected));
 
+    [Theory]
+    [InlineData("text/html", "file.zip", true)]
+    [InlineData("text/html", "page.html", false)]
+    [InlineData("application/zip", "file.zip", false)]
+    [InlineData("application/xhtml+xml", "readme.txt", true)]
+    [InlineData("text/plain", "readme.txt", false)]
+    public void DownloadService_LooksLikeWebPage_FlagsHtmlUnderFileExtension(string mime, string fileName, bool expected)
+        => Assert.Equal(expected, DownloadService.LooksLikeWebPage(mime, fileName));
+
     [Fact]
     public void QueuePersistence_RoundTripsExpectedBytes()
     {

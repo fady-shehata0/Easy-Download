@@ -236,9 +236,22 @@ public sealed class DownloadService
         return new HttpProbeInfo(false, GetFallbackFileName(uri), "", null, null, lastError);
     }
 
+    private static readonly string[] WebPageExtensions = [".html", ".htm", ".xhtml", ".shtml"];
+
+    /// <summary>True when the server answered with a web page under a file extension.</summary>
+    public static bool LooksLikeWebPage(string? mimeType, string? fileNameOrPath)
+    {
+        var mime = (mimeType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        if (mime is not ("text/html" or "application/xhtml+xml")) return false;
+        var extension = Path.GetExtension(fileNameOrPath ?? "").ToLowerInvariant();
+        return !WebPageExtensions.Contains(extension);
+    }
+
     private async Task<LinkInspectionResult> InspectDirectFileAsync(Uri uri, CancellationToken ct)
     {
         var probe = await ProbeHttpAsync(uri, ct);
+        if (probe.Succeeded && LooksLikeWebPage(probe.MimeType, probe.FileName))
+            throw new EngineException("web page returned instead of a file");
         return BuildDirectResult(uri, probe);
     }
 
@@ -756,6 +769,8 @@ public sealed class DownloadService
         }
 
         response.EnsureSuccessStatusCode();
+        if (LooksLikeWebPage(response.Content.Headers.ContentType?.MediaType, filePath))
+            throw new EngineException("web page returned instead of a file");
         bool isPartial = resume.Action == ResumeAction.Append;
         if (!isPartial) existing = 0;
 
