@@ -763,7 +763,25 @@ public sealed class DownloadService
 
         using var response = await SendDownloadRequestWithRetryAsync(job, url, existing, ct);
 
-        var resume = RetryPolicy.Decide(existing, response.StatusCode, response.Content.Headers.ContentLength);
+        // A 416 carries the real total in Content-Range, not in Content-Length.
+        var knownTotal = response.Content.Headers.ContentRange?.Length
+                         ?? response.Content.Headers.ContentLength;
+        var resume = RetryPolicy.Decide(existing, response.StatusCode, knownTotal);
+
+        if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable
+            && resume.Action != ResumeAction.Completed)
+        {
+            if (existing > 0)
+            {
+                // The partial file does not belong to the current remote file: throw it away and start over.
+                DeleteWithPartials(filePath);
+                job.BytesReceived = 0;
+                job.TotalBytes = 0;
+                await DownloadToFileAsync(job, url, filePath, ct).ConfigureAwait(false);
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+        }
         if (resume.Action == ResumeAction.Append)
         {
             // Never append when the server answered for another offset or another version of the file.

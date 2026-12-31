@@ -69,7 +69,10 @@ public sealed class ImprovementTests
     [InlineData(0, HttpStatusCode.OK, null, ResumeAction.StartOver)]
     [InlineData(10, HttpStatusCode.PartialContent, 10, ResumeAction.Append)]
     [InlineData(10, HttpStatusCode.OK, 10, ResumeAction.StartOver)]
-    [InlineData(10, HttpStatusCode.RequestedRangeNotSatisfiable, 0, ResumeAction.Completed)]
+    [InlineData(10, HttpStatusCode.RequestedRangeNotSatisfiable, 10, ResumeAction.Completed)]
+    [InlineData(10, HttpStatusCode.RequestedRangeNotSatisfiable, 12, ResumeAction.StartOver)]
+    [InlineData(10, HttpStatusCode.RequestedRangeNotSatisfiable, 0, ResumeAction.StartOver)]
+    [InlineData(10, HttpStatusCode.RequestedRangeNotSatisfiable, null, ResumeAction.StartOver)]
     [InlineData(10, HttpStatusCode.BadRequest, 0, ResumeAction.StartOver)]
     public void RetryPolicy_Decide_UsesHttpSemantics(long existing, HttpStatusCode status, int? length, ResumeAction expected)
         => Assert.Equal(expected, RetryPolicy.Decide(existing, status, length.HasValue ? length.Value : null).Action);

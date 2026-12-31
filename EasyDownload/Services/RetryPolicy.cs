@@ -19,7 +19,12 @@ public static class RetryPolicy
         if (existing <= 0) return new ResumeDecision(ResumeAction.StartOver, 0);
         if (code == HttpStatusCode.PartialContent) return new ResumeDecision(ResumeAction.Append, existing);
         if (code == HttpStatusCode.RequestedRangeNotSatisfiable)
-            return new ResumeDecision(ResumeAction.Completed, existing);
+        {
+            // 416 only proves the file is complete when the server states the same total we hold.
+            return contentLength is long total && total > 0 && total == existing
+                ? new ResumeDecision(ResumeAction.Completed, existing)
+                : new ResumeDecision(ResumeAction.StartOver, 0);
+        }
         return new ResumeDecision(ResumeAction.StartOver, 0);
     }
 }
