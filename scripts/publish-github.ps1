@@ -80,12 +80,16 @@ if ($CreateRelease) {
         throw "Installer not found: $installer. Run .\build-csharp.ps1 first."
     }
     New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+    $releaseFfmpegLicense = "release-assets\FFmpeg-LICENSE.txt"
+    $releaseYtDlpLicense = "release-assets\yt-dlp-LICENSE.txt"
     if (-not (Test-Path -LiteralPath $portable)) {
-        Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt -DestinationPath $portable -Force
+        Compress-Archive -Path dist-csharp\EasyDownload.exe, dist-csharp\yt-dlp.exe, dist-csharp\ffmpeg.exe, LICENSE.txt, third-party-licenses -DestinationPath $portable -Force
     }
     Copy-Item -LiteralPath $installer -Destination $releaseInstaller -Force
     Copy-Item -LiteralPath "LICENSE.txt" -Destination $releaseLicense -Force
-    $checksumLines = foreach ($file in @($releaseInstaller, $portable, $releaseLicense)) {
+    Copy-Item -LiteralPath "third-party-licenses\FFmpeg-LICENSE.txt" -Destination $releaseFfmpegLicense -Force
+    Copy-Item -LiteralPath "third-party-licenses\yt-dlp-LICENSE.txt" -Destination $releaseYtDlpLicense -Force
+    $checksumLines = foreach ($file in @($releaseInstaller, $portable, $releaseLicense, $releaseFfmpegLicense, $releaseYtDlpLicense)) {
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $(Split-Path $file -Leaf)"
     }
@@ -113,7 +117,7 @@ if ($CreateRelease) {
     }
 
     $title = "إيزي داونلود - التنزيل السهل $tag"
-    $assets = @($releaseInstaller, $portable, $releaseLicense, $checksums)
+    $assets = @($releaseInstaller, $portable, $releaseLicense, $releaseFfmpegLicense, $releaseYtDlpLicense, $checksums)
     if (Test-ReleaseExists $tag) {
         gh release upload $tag $assets --repo "$Owner/$Repo" --clobber
         if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets." }

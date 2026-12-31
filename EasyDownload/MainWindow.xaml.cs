@@ -194,6 +194,7 @@ public partial class MainWindow : Window
         UpdateMenuStatusName();
         Announce(L["Ready"]);
         TryOfferClipboardLink();
+        SoundService.Instance.Play(AppSoundEvent.AppOpen);
         if (_checkUpdates)
             _ = RunStartupUpdateCheckAsync();
     }
@@ -243,6 +244,7 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
         AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
         StatusText.Announce(L["ClipboardOfferText"]);
+        SoundService.Instance.Play(AppSoundEvent.LinkCopied);
     }
 
     private void UseClipboardLinkButton_Click(object sender, RoutedEventArgs e)
@@ -257,6 +259,7 @@ public partial class MainWindow : Window
         UrlTextBox.Focus();
         UrlTextBox.CaretIndex = UrlTextBox.Text.Length;
         StatusText.Announce(L["ClipboardLinkPlaced"]);
+        SoundService.Instance.Play(AppSoundEvent.LinkPasted);
         SaveSettings();
     }
 
@@ -303,6 +306,7 @@ public partial class MainWindow : Window
         MenuZoomOut.Header = L["MenuZoomOut"];
         MenuZoomReset.Header = L["MenuZoomReset"];
         MenuTheme.Header = L["MenuTheme"];
+        MenuToggleSounds.Header = L["MenuToggleSounds"];
         MenuFullscreen.Header = L["MenuFullscreen"];
         MenuHelp.Header = L["MenuHelp"];
         MenuHowTo.Header = L["MenuHowTo"];
@@ -876,6 +880,7 @@ public partial class MainWindow : Window
             }
 
             ShowInspection(result);
+            SoundService.Instance.Play(AppSoundEvent.LinkVerified);
             var sizeText = FormatInspectionSize(result);
             var cat = GetEffectiveCategory(result);
             var catName = L[FileCategorizer.GetLocalizationKey(cat)];
@@ -1501,6 +1506,17 @@ public partial class MainWindow : Window
 
     private void MenuTheme_Click(object sender, RoutedEventArgs e) => ToggleTheme();
 
+    private void MenuToggleSounds_Click(object sender, RoutedEventArgs e) => ToggleSounds();
+
+    private void ToggleSounds()
+    {
+        var next = SoundService.Instance.Settings.Clone();
+        next.Enabled = !next.Enabled;
+        SoundService.Instance.Settings = next;
+        SaveSettings();
+        Announce(L[next.Enabled ? "SoundsOn" : "SoundsOff"]);
+    }
+
     private void ToggleTheme()
     {
         _isDarkTheme = !_isDarkTheme;
@@ -1588,6 +1604,7 @@ public partial class MainWindow : Window
         UrlTextBox.Focus();
         UrlTextBox.CaretIndex = UrlTextBox.Text.Length;
         Announce(L["LinkDropped"]);
+        SoundService.Instance.Play(AppSoundEvent.LinkPasted);
     }
 
     private static string? ExtractDroppedUrl(IDataObject data)
@@ -1711,7 +1728,8 @@ public partial class MainWindow : Window
         var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _autoOrganizeByCategory, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates, _clipboardLinkCapture,
             announceProgress, _cookiesBrowser, _skipQueueRestore,
             () => { _clipboardHandledUrls.Clear(); SaveSettings(); },
-            () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused))
+            () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused),
+            SoundService.Instance.Settings.Clone())
         { Owner = this };
         if (dlg.ShowDialog() == true)
         {
@@ -1725,6 +1743,7 @@ public partial class MainWindow : Window
             _cookiesBrowser = dlg.CookiesBrowser;
             _skipQueueRestore = dlg.SkipQueueRestore;
             _announceProgressStep = dlg.AnnounceProgress switch { "every25" => 25, "completeOnly" => 0, _ => 10 };
+            SoundService.Instance.Settings = dlg.SoundsSettings;
             if (_isDarkTheme != dlg.DarkTheme)
             {
                 _isDarkTheme = dlg.DarkTheme;
@@ -2096,6 +2115,7 @@ public partial class MainWindow : Window
             {
                 _nextMilestone[job.Id] = AnnouncementPolicy.NextMilestone(0, _announceProgressStep == 0 ? 100 : _announceProgressStep);
                 StatusText.Announce(L.Format("DownloadStartedAnnounce", job.Name));
+                SoundService.Instance.Play(AppSoundEvent.DownloadStarted);
             }
             else if (!string.Equals(previousStatus, status, StringComparison.Ordinal) &&
                      (status == L["StatusMerging"] || status == L["ExtractAudioPending"]))
@@ -2124,6 +2144,14 @@ public partial class MainWindow : Window
         else if (job.State is JobState.Queued or JobState.Resolving)
         {
             _nextMilestone[job.Id] = AnnouncementPolicy.NextMilestone(0, _announceProgressStep == 0 ? 100 : _announceProgressStep);
+        }
+        else if (job.State == JobState.Completed && previousState != JobState.Completed)
+        {
+            SoundService.Instance.Play(AppSoundEvent.DownloadCompleted);
+        }
+        else if (job.State == JobState.Failed && previousState != JobState.Failed)
+        {
+            SoundService.Instance.Play(AppSoundEvent.DownloadFailed);
         }
 
         _lastJobState[job.Id] = job.State;
@@ -2230,6 +2258,7 @@ public partial class MainWindow : Window
             IgnoreClipboardOffer();
         SaveSettings();
         SaveQueue();
+        SoundService.Instance.Play(AppSoundEvent.AppClose, wait: true);
         base.OnClosing(e);
     }
 
@@ -2296,6 +2325,7 @@ public partial class MainWindow : Window
                     _lastUpdateCheckUtc = s.LastUpdateCheckUtc;
                     _lastKnownLatestVersion = s.LastKnownLatestVersion ?? "";
                     _updateEtag = s.UpdateEtag ?? "";
+                    SoundService.Instance.Settings = SoundService.Normalize(s.Sounds);
                 }
             }
             else
@@ -2332,7 +2362,8 @@ public partial class MainWindow : Window
                 LastUpdateCheckUtc = _lastUpdateCheckUtc,
                 LastKnownLatestVersion = _lastKnownLatestVersion,
                 UpdateEtag = _updateEtag,
-                FirstRunCompleted = _welcomeCompleted
+                FirstRunCompleted = _welcomeCompleted,
+                Sounds = SoundService.Instance.Settings.Clone()
             };
             File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -2400,6 +2431,7 @@ public partial class MainWindow : Window
         public DateTime? LastUpdateCheckUtc { get; set; }
         public string? LastKnownLatestVersion { get; set; }
         public string? UpdateEtag { get; set; }
+        public SoundSettings? Sounds { get; set; }
     }
 
     private void CacheUpdateResult(UpdateInfo info)

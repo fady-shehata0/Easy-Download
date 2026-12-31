@@ -54,6 +54,7 @@
                     <MenuItem x:Name="MenuZoomReset" Click="MenuZoomReset_Click" InputGestureText="Ctrl+0"/>
                     <Separator/>
                     <MenuItem x:Name="MenuTheme" Click="MenuTheme_Click"/>
+                    <MenuItem x:Name="MenuToggleSounds" Click="MenuToggleSounds_Click"/>
                     <MenuItem x:Name="MenuFullscreen" Click="MenuFullscreen_Click" InputGestureText="F11"/>
                 </MenuItem>
                 <MenuItem x:Name="MenuHelp">

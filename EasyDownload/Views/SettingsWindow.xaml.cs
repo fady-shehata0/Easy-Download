@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using EasyDownload.Services;
@@ -22,6 +23,9 @@ public partial class SettingsWindow : Window
     private UpdateInfo? _lastUpdate;
     private bool _busy;
     private readonly AppLanguage _originalLanguage;
+    private SoundSettings _soundDraft;
+    private bool _soundUiReady;
+    private readonly Dictionary<AppSoundEvent, (CheckBox Enabled, ComboBox Combo, Button Test, Button Browse)> _soundRows = new();
 
     private static readonly (string Key, string LocKey)[] FormatOptions =
     {
@@ -48,9 +52,10 @@ public partial class SettingsWindow : Window
     public string AnnounceProgress { get; private set; }
     public string CookiesBrowser { get; private set; }
     public bool SkipQueueRestore { get; private set; }
+    public SoundSettings SoundsSettings { get; private set; }
 
     public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool autoOrganizeByCategory, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
-        string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null)
+        string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null, SoundSettings? sounds = null)
     {
         InitializeComponent();
         // Keep the dialog inside the work area on small or scaled screens.
@@ -75,8 +80,12 @@ public partial class SettingsWindow : Window
         DarkTheme = darkTheme;
         _clearClipboardHistory = clearClipboardHistory;
         _downloadActive = downloadActive;
+        _soundDraft = SoundService.Normalize(sounds);
+        SoundsSettings = _soundDraft.Clone();
         FlowDirection = L.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         ApplyLanguage();
+        BuildSoundRows();
+        SyncSoundControls();
 
         FolderTextBox.Text = folder;
         LanguageCombo.SelectedIndex = language == AppLanguage.Arabic ? 0 : 1;
@@ -295,6 +304,16 @@ public partial class SettingsWindow : Window
         AutoStartCheck.Content = L["SettingsAutoStart"];
         KeepHistoryCheck.Content = L["SettingsKeepHistory"];
         SkipQueueRestoreCheck.Content = L["SettingsRestoreQueue"];
+        SectionSoundsTitle.Text = L["SoundsSectionTitle"];
+        SoundsNoteText.Text = L["SoundsNote"];
+        SoundsMasterCheck.Content = L["SoundsMasterEnable"];
+        SoundsVolumeLabel.Text = L["SoundsVolumeLabel"];
+        SoundsResetButton.Content = L["SoundsResetButton"];
+        SoundsStatusText.SetSilently("");
+        AutomationProperties.SetName(SoundsMasterCheck, L["SoundsMasterEnable"]);
+        AutomationProperties.SetName(SoundsVolumeLabel, L["SoundsVolumeLabel"]);
+        AutomationProperties.SetName(SoundsVolumeSlider, L["SoundsVolumeLabel"]);
+        AutomationProperties.SetName(SoundsResetButton, L["SoundsResetButton"]);
         SectionUpdatesTitle.Text = L["SectionUpdates"];
         CheckUpdatesCheck.Content = L["SettingsCheckUpdates"];
         CheckUpdatesButton.Content = L["CheckNow"];
@@ -615,7 +634,196 @@ public partial class SettingsWindow : Window
         AnnounceProgress = (AnnounceProgressCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "every10";
         CookiesBrowser = (CookiesBrowserCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "none";
         SkipQueueRestore = SkipQueueRestoreCheck.IsChecked == true;
+        SoundsSettings = SoundService.Normalize(_soundDraft);
         DialogResult = true;
+    }
+
+    private void BuildSoundRows()
+    {
+        SoundEventsPanel.Children.Clear();
+        _soundRows.Clear();
+        var secondaryStyle = (Style)FindResource("SecondaryButton");
+
+        foreach (var ev in SoundService.AllEvents)
+        {
+            var eventLabel = L[SoundService.GetEventLocalizationKey(ev)];
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var enabled = new CheckBox
+            {
+                Content = eventLabel,
+                VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            enabled.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+            AutomationProperties.SetName(enabled, eventLabel);
+            Grid.SetColumn(enabled, 0);
+            row.Children.Add(enabled);
+
+            var combo = new ComboBox
+            {
+                Margin = new Thickness(8, 0, 8, 0),
+                MinHeight = 34,
+                VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            combo.Items.Add(new ComboBoxItem { Content = L["SoundsNoneOption"], Tag = SoundService.NoneId });
+            foreach (var preset in SoundService.Presets)
+                combo.Items.Add(new ComboBoxItem { Content = L[preset.LocKey], Tag = preset.Id });
+            combo.Items.Add(new ComboBoxItem { Content = L["SoundsCustomOption"], Tag = SoundService.CustomId });
+            AutomationProperties.SetName(combo, eventLabel);
+            Grid.SetColumn(combo, 1);
+            row.Children.Add(combo);
+
+            var test = new Button
+            {
+                Content = L["SoundsTestButton"],
+                Style = secondaryStyle,
+                MinWidth = 0,
+                Padding = new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(test, L["SoundsTestButton"] + " - " + eventLabel);
+            Grid.SetColumn(test, 2);
+            row.Children.Add(test);
+
+            var browse = new Button
+            {
+                Content = L["SoundsBrowseButton"],
+                Style = secondaryStyle,
+                MinWidth = 0,
+                Padding = new Thickness(12, 6, 12, 6),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(browse, L["SoundsBrowseButton"] + " - " + eventLabel);
+            Grid.SetColumn(browse, 3);
+            row.Children.Add(browse);
+
+            enabled.Checked += (_, _) => OnSoundEnabledChanged(ev);
+            enabled.Unchecked += (_, _) => OnSoundEnabledChanged(ev);
+            combo.SelectionChanged += (_, _) => OnSoundSelectionChanged(ev);
+            test.Click += (_, _) =>
+            {
+                var cfg = _soundDraft.GetOrCreate(ev);
+                SoundService.Instance.Preview(cfg.SoundId, cfg.CustomPath, _soundDraft.Volume);
+            };
+            browse.Click += (_, _) => PickCustomSound(ev);
+
+            _soundRows[ev] = (enabled, combo, test, browse);
+            SoundEventsPanel.Children.Add(row);
+        }
+    }
+
+    private void SyncSoundControls()
+    {
+        _soundUiReady = false;
+        SoundsMasterCheck.IsChecked = _soundDraft.Enabled;
+        SoundsVolumeSlider.Value = _soundDraft.Volume;
+        SoundsVolumeValue.Text = _soundDraft.Volume + "%";
+        foreach (var ev in SoundService.AllEvents)
+            UpdateSoundRow(ev);
+        _soundUiReady = true;
+    }
+
+    private void UpdateSoundRow(AppSoundEvent ev)
+    {
+        if (!_soundRows.TryGetValue(ev, out var row)) return;
+        var cfg = _soundDraft.GetOrCreate(ev);
+        row.Enabled.IsChecked = cfg.Enabled;
+        var target = row.Combo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, cfg.SoundId, StringComparison.OrdinalIgnoreCase))
+            ?? row.Combo.Items.OfType<ComboBoxItem>().First();
+        row.Combo.SelectedItem = target;
+        row.Browse.Visibility = string.Equals(cfg.SoundId, SoundService.CustomId, StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void OnSoundEnabledChanged(AppSoundEvent ev)
+    {
+        if (!_soundUiReady) return;
+        if (!_soundRows.TryGetValue(ev, out var row)) return;
+        _soundDraft.GetOrCreate(ev).Enabled = row.Enabled.IsChecked == true;
+    }
+
+    private void OnSoundSelectionChanged(AppSoundEvent ev)
+    {
+        if (!_soundUiReady) return;
+        if (!_soundRows.TryGetValue(ev, out var row)) return;
+        var cfg = _soundDraft.GetOrCreate(ev);
+        var tag = (row.Combo.SelectedItem as ComboBoxItem)?.Tag as string ?? SoundService.NoneId;
+        cfg.SoundId = tag;
+        if (tag == SoundService.CustomId && (string.IsNullOrWhiteSpace(cfg.CustomPath) || !File.Exists(cfg.CustomPath)))
+        {
+            PickCustomSound(ev);
+        }
+        row.Browse.Visibility = tag == SoundService.CustomId ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void PickCustomSound(AppSoundEvent ev)
+    {
+        if (!_soundRows.TryGetValue(ev, out var row)) return;
+        var cfg = _soundDraft.GetOrCreate(ev);
+        var dialog = new OpenFileDialog
+        {
+            Title = L["SoundsBrowseButton"],
+            Filter = L["SoundsCustomFilter"],
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (!string.IsNullOrWhiteSpace(cfg.CustomPath) && File.Exists(cfg.CustomPath))
+        {
+            try { dialog.InitialDirectory = Path.GetDirectoryName(cfg.CustomPath); } catch { }
+        }
+        if (dialog.ShowDialog(this) == true)
+        {
+            cfg.SoundId = SoundService.CustomId;
+            cfg.CustomPath = dialog.FileName;
+            _soundUiReady = false;
+            UpdateSoundRow(ev);
+            _soundUiReady = true;
+        }
+        else if (string.Equals(cfg.SoundId, SoundService.CustomId, StringComparison.OrdinalIgnoreCase) &&
+                 (string.IsNullOrWhiteSpace(cfg.CustomPath) || !File.Exists(cfg.CustomPath)))
+        {
+            cfg.SoundId = SoundService.NoneId;
+            _soundUiReady = false;
+            UpdateSoundRow(ev);
+            _soundUiReady = true;
+        }
+    }
+
+    private void SoundsControl_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_soundUiReady) return;
+        _soundDraft.Enabled = SoundsMasterCheck.IsChecked == true;
+    }
+
+    private void SoundsVolume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_soundUiReady) return;
+        _soundDraft.Volume = (int)Math.Round(SoundsVolumeSlider.Value);
+        SoundsVolumeValue.Text = _soundDraft.Volume + "%";
+    }
+
+    private void SoundsVolume_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (!_soundUiReady) return;
+        var message = L.Format("SoundsVolumeAnnounce", _soundDraft.Volume);
+        AutomationProperties.SetName(SoundsVolumeSlider, message);
+        SoundsStatusText.Announce(message);
+    }
+
+    private void SoundsReset_Click(object sender, RoutedEventArgs e)
+    {
+        _soundDraft = SoundService.CreateDefaultSettings();
+        SyncSoundControls();
+        SoundsStatusText.Announce(L["SoundsResetDone"]);
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

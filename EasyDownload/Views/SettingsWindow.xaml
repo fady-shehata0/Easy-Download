@@ -93,6 +93,29 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Sounds -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="SectionSoundsTitle" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock x:Name="SoundsNoteText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                        <CheckBox x:Name="SoundsMasterCheck" Foreground="{DynamicResource TextBrush}"
+                                  Checked="SoundsControl_Changed" Unchecked="SoundsControl_Changed" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBlock x:Name="SoundsVolumeLabel" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                            <Slider x:Name="SoundsVolumeSlider" Width="220" Minimum="0" Maximum="100" TickFrequency="5"
+                                    IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="12,0"
+                                    ValueChanged="SoundsVolume_ValueChanged" Thumb.DragCompleted="SoundsVolume_DragCompleted"/>
+                            <TextBlock x:Name="SoundsVolumeValue" VerticalAlignment="Center" MinWidth="48"
+                                       Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <StackPanel x:Name="SoundEventsPanel"/>
+                        <controls:LiveTextBlock x:Name="SoundsStatusText" LiveSetting="Polite" TextWrapping="Wrap"
+                                                Margin="0,8,0,0" Foreground="{DynamicResource TextBrush}" FontSize="13"/>
+                        <Button x:Name="SoundsResetButton" Style="{StaticResource SecondaryButton}"
+                                Click="SoundsReset_Click" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- Updates and GitHub -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>

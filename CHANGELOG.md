@@ -1,5 +1,20 @@
 # سجل التغييرات | Changelog
 
+## 2.5.0 — 2027-01-01
+
+### Event Sounds (Windows)
+- Added expressive application event sounds for app open/close, link detected/copied, link pasted, link verified, download started, download completed, and download failed.
+- Added 14 built-in synthesized WAV chimes across every event, with per-event enable/disable, preset selection, custom WAV file support, master mute, a 0–100 volume control, and reset to defaults.
+- Added an accessible **Sounds** section in Settings with per-event **Test** buttons and screen-reader labels, a **View → Toggle event sounds** menu command, and persistence in `settings.json`.
+- Added sound service unit tests (normalization, cloning, volume scaling) bringing the suite to **187 passing tests**.
+
+### Download integrity and reliability
+- Verify the received byte count before marking a download complete, rejecting truncated transfers.
+- Reject HTML pages and other mismatched content returned for a file extension instead of saving them as downloads.
+- Fail media downloads when `yt-dlp` exits without producing an output file.
+- Validate resume responses with `If-Range` and `Content-Range` offset checks before appending data.
+- Treat HTTP 416 as complete only when the total size matches the local file; otherwise restart cleanly.
+
 ## 2.4.0 — 2026-12-31
 
 ### General Download Manager (Windows)
