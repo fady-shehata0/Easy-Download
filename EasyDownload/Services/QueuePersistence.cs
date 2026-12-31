@@ -16,6 +16,8 @@ public sealed class PersistedDownloadJob
     public string OutputFolder { get; init; } = "";
     public long BytesReceived { get; init; }
     public long? ExpectedBytes { get; init; }
+    public string? ResumeETag { get; init; }
+    public DateTimeOffset? ResumeLastModified { get; init; }
     public string CookiesBrowser { get; init; } = "none";
     public FileCategory Category { get; init; } = FileCategory.Other;
     public string CustomFileName { get; init; } = "";
@@ -42,6 +44,8 @@ public static class QueuePersistence
                 OutputFolder = job.OutputFolder,
                 BytesReceived = job.BytesReceived,
                 ExpectedBytes = job.ExpectedBytes,
+                ResumeETag = job.ResumeETag,
+                ResumeLastModified = job.ResumeLastModified,
                 CookiesBrowser = job.CookiesBrowser,
                 Category = job.Category,
                 CustomFileName = job.CustomFileName,

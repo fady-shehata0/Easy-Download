@@ -604,7 +604,12 @@ public sealed class DownloadService
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            if (existing > 0) request.Headers.Range = new RangeHeaderValue(existing, null);
+            if (existing > 0)
+            {
+                request.Headers.Range = new RangeHeaderValue(existing, null);
+                if (TryBuildIfRange(job, out var condition))
+                    request.Headers.IfRange = condition;
+            }
             try
             {
                 var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -759,6 +764,18 @@ public sealed class DownloadService
         using var response = await SendDownloadRequestWithRetryAsync(job, url, existing, ct);
 
         var resume = RetryPolicy.Decide(existing, response.StatusCode, response.Content.Headers.ContentLength);
+        if (resume.Action == ResumeAction.Append)
+        {
+            // Never append when the server answered for another offset or another version of the file.
+            if (!RangeStartsAt(existing, response.Content.Headers.ContentRange?.From)
+                || !ValidatorMatches(job.ResumeETag, response.Headers.ETag?.Tag))
+                resume = new ResumeDecision(ResumeAction.StartOver, 0);
+        }
+        else
+        {
+            job.ResumeETag = response.Headers.ETag?.Tag;
+            job.ResumeLastModified = response.Content.Headers.LastModified;
+        }
         if (resume.Action == ResumeAction.Completed)
         {
             job.BytesReceived = existing;
@@ -1159,6 +1176,33 @@ public sealed class DownloadService
     /// <summary>True when the bytes on disk satisfy every length we know about.</summary>
     public static bool IsTransferComplete(long writtenBytes, long expectedBytes)
         => writtenBytes > 0 && (expectedBytes <= 0 || writtenBytes >= expectedBytes);
+
+    /// <summary>Appending is only safe when the server answered for the exact offset we hold.</summary>
+    public static bool RangeStartsAt(long existingBytes, long? rangeFrom)
+        => rangeFrom is null || rangeFrom == existingBytes;
+
+    /// <summary>No validator on either side means we cannot prove the file changed.</summary>
+    public static bool ValidatorMatches(string? expected, string? actual)
+        => string.IsNullOrWhiteSpace(expected)
+           || string.IsNullOrWhiteSpace(actual)
+           || string.Equals(expected, actual, StringComparison.Ordinal);
+
+    private static bool TryBuildIfRange(DownloadJob job, out RangeConditionHeaderValue condition)
+    {
+        condition = null!;
+        if (!string.IsNullOrWhiteSpace(job.ResumeETag)
+            && EntityTagHeaderValue.TryParse(job.ResumeETag, out var tag) && tag is not null)
+        {
+            condition = new RangeConditionHeaderValue(tag);
+            return true;
+        }
+        if (job.ResumeLastModified is DateTimeOffset lastModified)
+        {
+            condition = new RangeConditionHeaderValue(lastModified);
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>True when the path holds a real, non-empty file.</summary>
     public static bool HasProducedFile(string? path, out long length)

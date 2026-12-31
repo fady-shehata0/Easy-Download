@@ -79,6 +79,8 @@ public sealed class DownloadJob : INotifyPropertyChanged
 
     public CancellationTokenSource? Cts { get; set; }
     public bool PauseRequested { get; set; }
+    public string? ResumeETag { get; set; }
+    public DateTimeOffset? ResumeLastModified { get; set; }
 
     public string RowName
     {

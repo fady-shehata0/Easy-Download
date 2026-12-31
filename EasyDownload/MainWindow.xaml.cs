@@ -2451,6 +2451,8 @@ public partial class MainWindow : Window
                     OutputFolder = saved.OutputFolder,
                     BytesReceived = saved.BytesReceived,
                     ExpectedBytes = saved.ExpectedBytes,
+                    ResumeETag = saved.ResumeETag,
+                    ResumeLastModified = saved.ResumeLastModified,
                     CookiesBrowser = saved.CookiesBrowser
                 };
                 _jobs.Add(job);

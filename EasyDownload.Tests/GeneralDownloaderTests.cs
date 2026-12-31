@@ -252,6 +252,22 @@ public sealed class GeneralDownloaderTests
         }
     }
 
+    [Theory]
+    [InlineData(1000L, 1000L, true)]
+    [InlineData(1000L, 0L, false)]
+    [InlineData(1000L, 500L, false)]
+    [InlineData(1000L, null, true)]
+    public void DownloadService_RangeStartsAt_OnlyAppendsAtTheSameOffset(long existing, long? rangeFrom, bool expected)
+        => Assert.Equal(expected, DownloadService.RangeStartsAt(existing, rangeFrom));
+
+    [Theory]
+    [InlineData(null, "anything", true)]
+    [InlineData("\"abc\"", "\"abc\"", true)]
+    [InlineData("\"abc\"", "\"def\"", false)]
+    [InlineData("\"abc\"", null, true)]
+    public void DownloadService_ValidatorMatches_OnlyRejectsARealChange(string? expected, string? actual, bool matches)
+        => Assert.Equal(matches, DownloadService.ValidatorMatches(expected, actual));
+
     [Fact]
     public void QueuePersistence_RoundTripsExpectedBytes()
     {
