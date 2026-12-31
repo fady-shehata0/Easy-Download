@@ -1039,9 +1039,11 @@ public sealed class DownloadService
             job.FilePath = finalPath;
             job.Name = Path.GetFileName(finalPath);
         }
+        if (!HasProducedFile(job.FilePath, out var producedBytes))
+            throw new EngineException("download finished without producing a file");
         job.Progress = 100;
         job.ProgressText = "100%";
-        job.DownloadedText = File.Exists(job.FilePath) ? FormatBytes(new FileInfo(job.FilePath).Length) : job.DownloadedText;
+        job.DownloadedText = FormatBytes(producedBytes);
         job.RemainingText = "0";
         job.SpeedText = "";
         SetState(job, JobState.Completed, L["StatusDone"]);

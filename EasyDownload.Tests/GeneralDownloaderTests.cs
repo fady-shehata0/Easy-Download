@@ -226,6 +226,33 @@ public sealed class GeneralDownloaderTests
         => Assert.Equal(expected, DownloadService.LooksLikeWebPage(mime, fileName));
 
     [Fact]
+    public void DownloadService_HasProducedFile_RequiresExistingNonEmptyFile()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "EasyDownloadProduced_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var missing = Path.Combine(folder, "missing.bin");
+            Assert.False(DownloadService.HasProducedFile(missing, out var missingLength));
+            Assert.Equal(0, missingLength);
+
+            var empty = Path.Combine(folder, "empty.bin");
+            File.WriteAllBytes(empty, []);
+            Assert.False(DownloadService.HasProducedFile(empty, out var emptyLength));
+            Assert.Equal(0, emptyLength);
+
+            var real = Path.Combine(folder, "real.bin");
+            File.WriteAllBytes(real, [1, 2, 3]);
+            Assert.True(DownloadService.HasProducedFile(real, out var realLength));
+            Assert.Equal(3, realLength);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void QueuePersistence_RoundTripsExpectedBytes()
     {
         var path = Path.GetTempFileName();
