@@ -16,6 +16,9 @@ public sealed class PersistedDownloadJob
     public string OutputFolder { get; init; } = "";
     public long BytesReceived { get; init; }
     public string CookiesBrowser { get; init; } = "none";
+    public FileCategory Category { get; init; } = FileCategory.Other;
+    public string CustomFileName { get; init; } = "";
+    public bool IsDirectFile { get; init; }
 }
 
 public static class QueuePersistence
@@ -37,7 +40,10 @@ public static class QueuePersistence
                 PlaylistMode = job.PlaylistMode,
                 OutputFolder = job.OutputFolder,
                 BytesReceived = job.BytesReceived,
-                CookiesBrowser = job.CookiesBrowser
+                CookiesBrowser = job.CookiesBrowser,
+                Category = job.Category,
+                CustomFileName = job.CustomFileName,
+                IsDirectFile = job.IsDirectFile
             });
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, JsonSerializer.Serialize(entries, JsonOptions));

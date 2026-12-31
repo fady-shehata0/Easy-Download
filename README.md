@@ -146,6 +146,12 @@ powershell -ExecutionPolicy Bypass -File .\build-csharp.ps1 -SkipInstaller
 
 # Run directly from source
 dotnet run --project EasyDownload\EasyDownload.csproj
+
+# Remove generated build/test output (keep release-assets by default)
+powershell -ExecutionPolicy Bypass -File .\scripts\clean-repository.ps1
+
+# Also remove archived local release artifacts
+powershell -ExecutionPolicy Bypass -File .\scripts\clean-repository.ps1 -IncludeReleaseAssets
 ```
 
 ### Install with PowerShell / WinGet

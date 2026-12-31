@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:EasyDownload.Controls"
         Title="Technical Details" Width="760" Height="500" MinWidth="500" MinHeight="320"
+        Icon="/Assets/app.ico"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="{DynamicResource AppBackgroundBrush}">
     <DockPanel>

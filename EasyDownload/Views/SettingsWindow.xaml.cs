@@ -39,6 +39,7 @@ public partial class SettingsWindow : Window
     public AppLanguage SelectedLanguage { get; private set; }
     public string FolderPath { get; private set; }
     public bool AutoStart { get; private set; }
+    public bool AutoOrganizeByCategory { get; private set; }
     public bool KeepHistory { get; private set; }
     public bool CheckUpdates { get; private set; }
     public bool ClipboardLinkCapture { get; private set; }
@@ -48,7 +49,7 @@ public partial class SettingsWindow : Window
     public string CookiesBrowser { get; private set; }
     public bool SkipQueueRestore { get; private set; }
 
-    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
+    public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool autoOrganizeByCategory, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
         string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null)
     {
         InitializeComponent();
@@ -63,6 +64,7 @@ public partial class SettingsWindow : Window
         _originalLanguage = language;
         FolderPath = folder;
         AutoStart = autoStart;
+        AutoOrganizeByCategory = autoOrganizeByCategory;
         KeepHistory = keepHistory;
         CheckUpdates = checkUpdates;
         ClipboardLinkCapture = clipboardLinkCapture;
@@ -78,6 +80,7 @@ public partial class SettingsWindow : Window
 
         FolderTextBox.Text = folder;
         LanguageCombo.SelectedIndex = language == AppLanguage.Arabic ? 0 : 1;
+        AutoOrganizeCheck.IsChecked = autoOrganizeByCategory;
         AutoStartCheck.IsChecked = autoStart;
         KeepHistoryCheck.IsChecked = keepHistory;
         CheckUpdatesCheck.IsChecked = checkUpdates;
@@ -287,6 +290,8 @@ public partial class SettingsWindow : Window
         SectionFilesTitle.Text = L["SectionFiles"];
         FolderLabel.Text = L["SettingsFolder"];
         BrowseButton.Content = L["Browse"];
+        AutoOrganizeCheck.Content = L["SettingsAutoOrganize"];
+        AutoOrganizeNote.Text = L["SettingsAutoOrganizeNote"];
         AutoStartCheck.Content = L["SettingsAutoStart"];
         KeepHistoryCheck.Content = L["SettingsKeepHistory"];
         SkipQueueRestoreCheck.Content = L["SettingsRestoreQueue"];
@@ -346,6 +351,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(ThemeCheck, L["SettingsTheme"]);
         AutomationProperties.SetName(FolderTextBox, L["SettingsFolder"]);
         AutomationProperties.SetName(BrowseButton, L["Browse"]);
+        AutomationProperties.SetName(AutoOrganizeCheck, L["SettingsAutoOrganize"]);
         AutomationProperties.SetName(AutoStartCheck, L["SettingsAutoStart"]);
         AutomationProperties.SetName(KeepHistoryCheck, L["SettingsKeepHistory"]);
         AutomationProperties.SetName(CheckUpdatesCheck, L["SettingsCheckUpdates"]);
@@ -599,6 +605,7 @@ public partial class SettingsWindow : Window
 
         SelectedLanguage = LanguageCombo.SelectedIndex == 0 ? AppLanguage.Arabic : AppLanguage.English;
         FolderPath = folder;
+        AutoOrganizeByCategory = AutoOrganizeCheck.IsChecked == true;
         AutoStart = AutoStartCheck.IsChecked == true;
         KeepHistory = KeepHistoryCheck.IsChecked == true;
         CheckUpdates = CheckUpdatesCheck.IsChecked == true;

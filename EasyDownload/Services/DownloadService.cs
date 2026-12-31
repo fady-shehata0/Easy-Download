@@ -64,7 +64,7 @@ public sealed class DownloadService
 
             SetState(job, JobState.Resolving, L["StatusResolving"]);
             var ytDlp = Tools.FindYtDlp();
-            var useYtDlp = await ShouldUseYtDlpAsync(uri, ct);
+            var useYtDlp = job.IsDirectFile ? false : await ShouldUseYtDlpAsync(uri, ct);
 
             if (useYtDlp)
             {
@@ -96,10 +96,12 @@ public sealed class DownloadService
         }
         catch (Exception ex)
         {
-            var raw = ex is EngineException engine ? engine.TechnicalDetails : ex.Message;
-            job.TechnicalError = raw;
-            var friendly = ErrorTranslator.Translate(raw, L);
+            var raw = ex is EngineException engine ? engine.TechnicalDetails : ex.ToString();
+            var rawMessage = ex is EngineException eng ? eng.TechnicalDetails : ex.Message;
+            job.TechnicalError = rawMessage;
+            var friendly = ErrorTranslator.Translate(rawMessage, L);
             job.Error = friendly;
+            ErrorLogService.Instance.LogError("Download", job.Name, friendly, raw, job.Url);
             SetState(job, JobState.Failed, L["StatusFailed"] + ": " + friendly);
             Notify(job, L.Format("FailedMsgDetail", job.Name, friendly));
         }
@@ -108,6 +110,320 @@ public sealed class DownloadService
             job.Cts?.Dispose();
             job.Cts = null;
         }
+    }
+
+    /// <summary>
+    /// Verifies and inspects a URL before format selection or download starts.
+    /// Determines whether the link is a direct file (archive, image, document, program, etc.),
+    /// a supported media item, or a playlist, along with metadata and category.
+    /// </summary>
+    public async Task<LinkInspectionResult> InspectLinkAsync(string url, string? cookiesBrowser = null, CancellationToken ct = default)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException(L["InvalidUrl"]);
+
+        var host = uri.Host.ToLowerInvariant();
+        var isKnownMediaHost = MediaHosts.Contains(host) || host.EndsWith(".youtube.com") || host.EndsWith(".soundcloud.com");
+
+        if (isKnownMediaHost)
+            return await InspectMediaAsync(uri, cookiesBrowser, ct);
+
+        if (FileCategorizer.IsKnownDirectExtension(uri))
+            return await InspectDirectFileAsync(uri, ct);
+
+        // Unknown extension: probe HTTP headers first (HEAD, then ranged GET fallback).
+        var probe = await ProbeHttpAsync(uri, ct);
+        var mime = probe.MimeType;
+        var isHtml = mime.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
+
+        if (!isHtml && probe.Succeeded)
+            return BuildDirectResult(uri, probe);
+
+        if (isHtml && Tools.FindYtDlp() != null)
+        {
+            try
+            {
+                return await InspectMediaAsync(uri, cookiesBrowser, ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                // If yt-dlp cannot extract a generic web page, surface a clear error.
+                throw new EngineException(ex is EngineException eng ? eng.TechnicalDetails : ex.Message);
+            }
+        }
+
+        // Fallback: could not confirm HTML or headers failed — return direct result with warning so user can still try.
+        if (!probe.Succeeded && !string.IsNullOrWhiteSpace(probe.Error))
+        {
+            var fallbackName = GetFallbackFileName(uri);
+            return new LinkInspectionResult
+            {
+                Uri = uri,
+                Kind = LinkKind.DirectFile,
+                DisplayName = fallbackName,
+                Extension = Path.GetExtension(fallbackName).ToLowerInvariant(),
+                MimeType = "",
+                SourceHost = uri.Host,
+                FileSizeBytes = null,
+                SupportsResume = null,
+                Category = FileCategorizer.Categorize(fallbackName, null),
+                Warning = probe.Error
+            };
+        }
+
+        return BuildDirectResult(uri, probe);
+    }
+
+    private sealed record HttpProbeInfo(
+        bool Succeeded,
+        string FileName,
+        string MimeType,
+        long? ContentLength,
+        bool? SupportsResume,
+        string? Error);
+
+    private async Task<HttpProbeInfo> ProbeHttpAsync(Uri uri, CancellationToken ct)
+    {
+        string? lastError = null;
+        foreach (var method in new[] { HttpMethod.Head, HttpMethod.Get })
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(method, uri);
+                if (method == HttpMethod.Get)
+                    req.Headers.Range = new RangeHeaderValue(0, 0);
+
+                using var resp = await ProbeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.PartialContent)
+                {
+                    lastError = $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})";
+                    // Retry with ranged GET if HEAD is disallowed or fails.
+                    if (method == HttpMethod.Head &&
+                        resp.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.Forbidden or HttpStatusCode.NotImplemented or HttpStatusCode.BadRequest)
+                        continue;
+                    return new HttpProbeInfo(false, GetFallbackFileName(uri), "", null, null, lastError);
+                }
+
+                var mime = resp.Content.Headers.ContentType?.MediaType ?? "";
+                long? length = null;
+                if (resp.StatusCode == HttpStatusCode.PartialContent && resp.Content.Headers.ContentRange?.Length is long totalLen)
+                    length = totalLen;
+                else if (resp.Content.Headers.ContentLength is long cl && cl >= 0 && method == HttpMethod.Head)
+                    length = cl;
+                else if (resp.Content.Headers.ContentLength is long cl2 && cl2 > 1 && method == HttpMethod.Get)
+                    length = cl2;
+
+                bool? supportsResume = resp.StatusCode == HttpStatusCode.PartialContent
+                    ? true
+                    : resp.Headers.AcceptRanges.Any(r => r.Equals("bytes", StringComparison.OrdinalIgnoreCase))
+                        ? true
+                        : resp.Headers.AcceptRanges.Any(r => r.Equals("none", StringComparison.OrdinalIgnoreCase))
+                            ? false
+                            : null;
+
+                var fileName = ExtractFileNameFromResponse(uri, resp);
+                return new HttpProbeInfo(true, fileName, mime, length, supportsResume, null);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                if (method == HttpMethod.Head) continue;
+            }
+        }
+        return new HttpProbeInfo(false, GetFallbackFileName(uri), "", null, null, lastError);
+    }
+
+    private async Task<LinkInspectionResult> InspectDirectFileAsync(Uri uri, CancellationToken ct)
+    {
+        var probe = await ProbeHttpAsync(uri, ct);
+        return BuildDirectResult(uri, probe);
+    }
+
+    private static LinkInspectionResult BuildDirectResult(Uri uri, HttpProbeInfo probe)
+    {
+        var name = string.IsNullOrWhiteSpace(probe.FileName) ? GetFallbackFileName(uri) : probe.FileName;
+        var ext = Path.GetExtension(name).ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(ext))
+            ext = FileNaming.ExtensionFromMime(probe.MimeType) ?? "";
+        var category = FileCategorizer.Categorize(name, probe.MimeType);
+        return new LinkInspectionResult
+        {
+            Uri = uri,
+            Kind = LinkKind.DirectFile,
+            DisplayName = name,
+            Extension = ext,
+            MimeType = probe.MimeType,
+            SourceHost = uri.Host,
+            FileSizeBytes = probe.ContentLength,
+            SupportsResume = probe.SupportsResume,
+            Category = category,
+            Warning = probe.Succeeded ? null : probe.Error
+        };
+    }
+
+    private async Task<LinkInspectionResult> InspectMediaAsync(Uri uri, string? cookiesBrowser, CancellationToken ct)
+    {
+        var ytDlp = Tools.FindYtDlp();
+        if (ytDlp == null)
+            throw new InvalidOperationException(L["ToolMissing"]);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ytDlp,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
+        var args = new List<string>
+        {
+            "--ignore-config", "--no-warnings", "--flat-playlist", "--dump-single-json", "--skip-download"
+        };
+        if (!string.IsNullOrWhiteSpace(cookiesBrowser) && !cookiesBrowser.Equals("none", StringComparison.OrdinalIgnoreCase))
+            args.AddRange(["--cookies-from-browser", cookiesBrowser]);
+        args.AddRange(["--", uri.AbsoluteUri]);
+        foreach (var arg in args) startInfo.ArgumentList.Add(arg);
+
+        using var process = new Process { StartInfo = startInfo };
+        process.Start();
+        var outputTask = process.StandardOutput.ReadToEndAsync(ct);
+        var errorTask = process.StandardError.ReadToEndAsync(ct);
+        using var reg = ct.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { } });
+        await process.WaitForExitAsync(ct);
+        var output = await outputTask;
+        var error = await errorTask;
+
+        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+        {
+            var detail = string.IsNullOrWhiteSpace(error) ? L["ExtractError"] : error.Trim();
+            throw new EngineException(detail);
+        }
+
+        var metadata = ParsePlaylistMetadata(output);
+        if (metadata != null && metadata.IsPlaylist && metadata.VideoCount > 1)
+        {
+            if (metadata.KnownDurationCount < Math.Ceiling(metadata.VideoCount / 2.0))
+                await FillMissingDurationsAsync(ytDlp, uri.AbsoluteUri, metadata, ct).ConfigureAwait(false);
+            return new LinkInspectionResult
+            {
+                Uri = uri,
+                Kind = LinkKind.Playlist,
+                DisplayName = string.IsNullOrWhiteSpace(metadata.Name) ? uri.Host : metadata.Name,
+                SourceHost = uri.Host,
+                Category = FileCategory.Video,
+                Playlist = metadata,
+                SupportsResume = true
+            };
+        }
+
+        var inspection = ParseMediaInspection(uri, output);
+        return inspection;
+    }
+
+    public static LinkInspectionResult ParseMediaInspection(Uri uri, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var title = root.TryGetProperty("title", out var t) ? t.GetString() : null;
+            var ext = root.TryGetProperty("ext", out var e) ? e.GetString() : null;
+            double? duration = root.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number && d.TryGetDouble(out var sec) ? sec : null;
+            long? size = null;
+            if (root.TryGetProperty("filesize", out var fs) && fs.ValueKind == JsonValueKind.Number && fs.TryGetInt64(out var s1))
+                size = s1;
+            else if (root.TryGetProperty("filesize_approx", out var fa) && fa.ValueKind == JsonValueKind.Number && fa.TryGetInt64(out var s2))
+                size = s2;
+
+            var heights = new HashSet<int>();
+            var hasVideo = false;
+            var hasAudio = false;
+            if (root.TryGetProperty("formats", out var formats) && formats.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var fmt in formats.EnumerateArray())
+                {
+                    var vcodec = fmt.TryGetProperty("vcodec", out var vc) ? vc.GetString() : null;
+                    var acodec = fmt.TryGetProperty("acodec", out var ac) ? ac.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(vcodec) && vcodec != "none") hasVideo = true;
+                    if (!string.IsNullOrWhiteSpace(acodec) && acodec != "none") hasAudio = true;
+                    if (fmt.TryGetProperty("height", out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out var hv) && hv > 0)
+                        heights.Add(hv);
+                }
+            }
+
+            var category = !hasVideo && hasAudio
+                ? FileCategory.Audio
+                : uri.Host.Contains("soundcloud", StringComparison.OrdinalIgnoreCase)
+                    ? FileCategory.Audio
+                    : FileCategory.Video;
+
+            return new LinkInspectionResult
+            {
+                Uri = uri,
+                Kind = LinkKind.Media,
+                DisplayName = string.IsNullOrWhiteSpace(title) ? uri.Host : title,
+                Extension = string.IsNullOrWhiteSpace(ext) ? "" : "." + ext.TrimStart('.'),
+                SourceHost = uri.Host,
+                FileSizeBytes = size,
+                DurationSeconds = duration,
+                SupportsResume = true,
+                Category = category,
+                AvailableVideoHeights = heights.OrderByDescending(x => x).ToList()
+            };
+        }
+        catch
+        {
+            return new LinkInspectionResult
+            {
+                Uri = uri,
+                Kind = LinkKind.Media,
+                DisplayName = uri.Host,
+                SourceHost = uri.Host,
+                SupportsResume = true,
+                Category = FileCategory.Video
+            };
+        }
+    }
+
+    private static string GetFallbackFileName(Uri uri)
+    {
+        var fallback = Uri.UnescapeDataString(Path.GetFileName(uri.LocalPath));
+        fallback = FileNaming.Sanitize(fallback);
+        return string.IsNullOrWhiteSpace(fallback) ? "download" : fallback;
+    }
+
+    private static string ExtractFileNameFromResponse(Uri uri, HttpResponseMessage resp)
+    {
+        var cd = resp.Content.Headers.ContentDisposition;
+        var cdName = cd?.FileNameStar ?? cd?.FileName;
+        if (!string.IsNullOrWhiteSpace(cdName))
+        {
+            var decodedName = cd?.FileNameStar != null ? FileNaming.DecodeContentDispositionName(cdName) : cdName;
+            var safe = FileNaming.Sanitize(decodedName.Trim('"', '\'', ' '));
+            if (!string.IsNullOrWhiteSpace(safe))
+            {
+                if (!Path.HasExtension(safe))
+                {
+                    var extFromCd = FileNaming.ExtensionFromMime(resp.Content.Headers.ContentType?.MediaType);
+                    if (extFromCd != null) return safe + extFromCd;
+                }
+                return safe;
+            }
+        }
+
+        var fromUri = Uri.UnescapeDataString(Path.GetFileName(uri.LocalPath));
+        var safeUri = FileNaming.Sanitize(fromUri);
+        if (!string.IsNullOrWhiteSpace(safeUri) && Path.HasExtension(safeUri)) return safeUri;
+
+        var ext = ExtensionFromMime(resp.Content.Headers.ContentType?.MediaType);
+        var baseName = string.IsNullOrWhiteSpace(safeUri) ? "download" : safeUri;
+        return ext != null ? baseName + ext : baseName;
     }
 
     public async Task<PlaylistMetadata?> FetchPlaylistMetadataAsync(string url, CancellationToken ct = default)
@@ -306,7 +622,7 @@ public sealed class DownloadService
         if (MediaHosts.Contains(host) || host.EndsWith(".youtube.com") || host.EndsWith(".soundcloud.com"))
             return true;
 
-        if (KnownMediaExtensions.Contains(Path.GetExtension(uri.AbsolutePath).ToLowerInvariant()))
+        if (FileCategorizer.IsKnownDirectExtension(uri))
             return false;
 
         try
@@ -323,15 +639,8 @@ public sealed class DownloadService
         return false;
     }
 
-    private static readonly HashSet<string> KnownMediaExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".aac",
-        ".zip", ".rar", ".7z", ".exe", ".msi", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".apk",
-        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".iso", ".bin", ".txt", ".csv", ".json"
-    };
-
     public static bool IsKnownDirectExtension(Uri uri)
-        => KnownMediaExtensions.Contains(Path.GetExtension(uri.AbsolutePath).ToLowerInvariant());
+        => FileCategorizer.IsKnownDirectExtension(uri);
 
     // ---------------------------------------------------------------------
     // Direct HTTP download (resumable, with Range support)
@@ -349,7 +658,18 @@ public sealed class DownloadService
         }
         else
         {
-            var name = await GetRemoteFileNameAsync(uri, ct);
+            var detectedName = await GetRemoteFileNameAsync(uri, ct);
+            var name = detectedName;
+            if (!string.IsNullOrWhiteSpace(job.CustomFileName))
+            {
+                var custom = FileNaming.Sanitize(job.CustomFileName);
+                if (!string.IsNullOrWhiteSpace(custom))
+                {
+                    if (!Path.HasExtension(custom) && Path.HasExtension(detectedName))
+                        custom += Path.GetExtension(detectedName);
+                    name = custom;
+                }
+            }
             finalPath = FileNaming.UniquePath(Path.Combine(folder, name));
         }
 
@@ -809,7 +1129,7 @@ public sealed class DownloadService
     // Helpers
     // ---------------------------------------------------------------------
 
-    private static string FormatBytes(long bytes)
+    public static string FormatBytes(long bytes)
     {
         if (bytes < 0) return "";
         string[] units = { "B", "KB", "MB", "GB", "TB" };

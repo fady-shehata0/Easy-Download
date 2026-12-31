@@ -42,35 +42,16 @@ public partial class App : Application
             LogException(new AggregateException(remaining), "TaskScheduler.UnobservedTaskException");
     }
 
-    public static string LogDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EasyDownload", "logs");
+    public static string LogDirectory => ErrorLogService.DefaultLogDirectory;
 
     private static void LogException(Exception exception, string source)
     {
-        try
-        {
-            Directory.CreateDirectory(LogDirectory);
-            var logPath = Path.Combine(LogDirectory, $"easy-download-{DateTime.Now:yyyy-MM-dd}.log");
-            var details = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {source}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}";
-            File.AppendAllText(logPath, details);
-        }
-        catch
-        {
-        }
+        ErrorLogService.Instance.LogException(exception, source);
     }
 
     private static void TrimOldLogs()
     {
-        try
-        {
-            if (!Directory.Exists(LogDirectory)) return;
-            var cutoff = DateTime.UtcNow.AddDays(-14);
-            foreach (var file in Directory.EnumerateFiles(LogDirectory, "*.log"))
-                if (File.GetCreationTimeUtc(file) < cutoff) File.Delete(file);
-        }
-        catch (IOException)
-        {
-        }
+        ErrorLogService.Instance.TrimOldDailyLogs();
     }
 
     private static bool ShowExceptionWindow(Exception exception, string source, bool allowContinue = false)

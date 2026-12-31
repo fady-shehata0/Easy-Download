@@ -7,6 +7,7 @@ public sealed class HistoryEntry
     public string Url { get; set; } = "";
     public string Status { get; set; } = "";
     public string Folder { get; set; } = "";
+    public string Category { get; set; } = "";
     public string DateText => Date.ToString("yyyy-MM-dd HH:mm");
 
     /// <summary>Spoken summary for arrow-key navigation in the history list.</summary>

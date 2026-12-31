@@ -5,8 +5,11 @@ dist/
 dist-csharp/
 installer-output/
 release-assets/
+artifacts/
+**/artifacts/
 *.pdb
 *.log
+*.trx
 
 # IDE / user files
 .vs/
@@ -27,4 +30,6 @@ Desktop.ini
 .DS_Store
 
 # Test results
-TestResults/
+**/TestResults/
+coverage/
+**/coverage/

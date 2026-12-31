@@ -1,5 +1,16 @@
 # سجل التغييرات | Changelog
 
+## 2.4.0 — 2026-12-31
+
+### General Download Manager (Windows)
+- Transformed the desktop application into a general-purpose download manager for archives, images, documents, programs, video, audio, and other files.
+- Moved format/quality selection to occur **after** verifying and inspecting the link: direct files download in their original format with optional renaming, while media links and playlists reveal format and quality options (with detected video qualities).
+- Added automatic category-based subfolder creation and routing (`فيديو / Videos`, `صوتيات / Audio`, `صور / Images`, `ملفات مضغوطة / Archives`, `مستندات / Documents`, `برامج / Programs`, `أخرى / Other`), saving straight into existing folders when already present, with a toggle in Settings and manual folder override per download.
+- Added a persistent, thread-safe error log (`%LocalAppData%\EasyDownload\logs\error-history.json` + daily `.log` files) with a dedicated accessible **Error Log** window (`Ctrl+L` / **Downloads → Error log...**) supporting search, level filtering, technical details, copy, text export, open logs folder, and clear.
+- Added dashboard stats (active, completed, logged errors), quick-access category folder cards on the home screen, category badges, and status/category filtering in the side download list.
+- Added the application icon (`app.ico`) to the remaining utility windows (`ExceptionWindow` and `TechnicalDetailsWindow`) and updated installer metadata.
+- Expanded unit tests to 158 passing cases covering categorization, folder creation/reuse, MIME extensions, media inspection, error log persistence/export/clear, and queue persistence.
+
 ## غير منشور — مرشح 2.3.1 | Unreleased
 
 ### Android hardening

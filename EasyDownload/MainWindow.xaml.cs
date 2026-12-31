@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -8,11 +9,14 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using EasyDownload.Models;
 using EasyDownload.Services;
 using EasyDownload.Views;
+using Microsoft.Win32;
 
 namespace EasyDownload;
 
@@ -59,12 +63,14 @@ public partial class MainWindow : Window
     private DownloadJob? _selectedJob;
     private bool _isBusy;
     private bool _autoStart = true;
+    private bool _autoOrganizeByCategory = true;
     private bool _keepHistory = true;
     private bool _checkUpdates = true;
     private bool _clipboardLinkCapture = true;
     private bool _welcomeCompleted;
     private bool _isListOpen;
     private bool _suppressSelection;
+    private bool _suppressFilter;
     private bool _isUpdatingFormat;
     private bool _isDarkTheme;
     private bool _isFullScreen;
@@ -76,7 +82,11 @@ public partial class MainWindow : Window
     private string _downloadFolder = "";
     private PlaylistMetadata? _playlistMetadata;
     private string _playlistUrl = "";
-    private bool _isPreparingPlaylist;
+    private LinkInspectionResult? _currentInspection;
+    private string? _overrideOutputFolder;
+    private CancellationTokenSource? _verifyCts;
+    private bool _isVerifying;
+    private ICollectionView? _jobsView;
     private string _clipboardOfferUrl = "";
     private readonly HashSet<string> _clipboardUrlsAsked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _clipboardHandledUrls = new(StringComparer.Ordinal);
@@ -93,11 +103,21 @@ public partial class MainWindow : Window
         if (Height > area.Height - 20) Height = Math.Max(MinHeight, area.Height - 20);
         if (Width > area.Width - 20) Width = Math.Max(MinWidth, area.Width - 20);
         DataContext = this;
+        _jobsView = CollectionViewSource.GetDefaultView(_jobs);
+        _jobsView.Filter = FilterJobPredicate;
         _service.Notification += OnNotification;
         _service.JobChanged += OnJobChanged;
+        ErrorLogService.Instance.EntryAdded += OnErrorLogChanged;
+        ErrorLogService.Instance.LogsCleared += OnErrorLogsCleared;
         _queue = new DownloadQueue(RunQueueJobAsync);
         SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
     }
+
+    private void OnErrorLogChanged(ErrorLogEntry _)
+        => Dispatcher.BeginInvoke(RefreshDashboardStats);
+
+    private void OnErrorLogsCleared()
+        => Dispatcher.BeginInvoke(RefreshDashboardStats);
 
     private void OpenFile_Click(object sender, RoutedEventArgs e) => OpenFile(_selectedJob);
 
@@ -113,6 +133,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                ErrorLogService.Instance.LogException(ex, "FileSystem", job.Name, job.FilePath, L["OpenFileError"]);
                 AppendLog(ex.ToString());
             }
         }
@@ -148,6 +169,8 @@ public partial class MainWindow : Window
         if (_selectedJob == job) _selectedJob = null;
         UpdateTopBar();
         UpdateDownloadActions();
+        RefreshDashboardStats();
+        RebuildCategoryCards();
         Announce(L["JobRemoved"]);
     }
 
@@ -274,6 +297,7 @@ public partial class MainWindow : Window
         MenuStatus.Header = L["MenuStatus"];
         MenuDownloadList.Header = L["MenuDownloadList"];
         MenuHistory.Header = L["MenuHistory"];
+        MenuErrorLog.Header = L["MenuErrorLog"];
         MenuView.Header = L["MenuView"];
         MenuZoomIn.Header = L["MenuZoomIn"];
         MenuZoomOut.Header = L["MenuZoomOut"];
@@ -300,19 +324,53 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
         AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
 
-        // Home
+        // Home & Verification
         HomeTitle.Text = L["HomeTitle"];
         HomeSubtitle.Text = L["HomeSubtitle"];
         UrlLabel.Text = L["UrlLabel"];
         DropHint.Text = L["DropHint"];
         DropOverlayText.Text = L["DropOverlay"];
-        FormatLabel.Text = L["FormatLabel"];
-        FormatNote.Text = L["FormatNote"];
+        VerifyButton.Content = L["VerifyLink"];
+        VerifyingText.Text = L["VerifyingLink"];
+        CancelVerifyButton.Content = L["Cancel"];
+        VerifyErrorLogButton.Content = L["ViewErrorLog"];
+        CategoriesSectionTitle.Text = L["CategoriesSectionTitle"];
+        CategoriesSectionHint.Text = L["CategoriesSectionHint"];
         AutomationProperties.SetName(UrlTextBox, L["UrlLabel"]);
         AutomationProperties.SetHelpText(UrlTextBox, L["UrlPlaceholder"]);
+        AutomationProperties.SetName(VerifyButton, L["VerifyLink"]);
+        AutomationProperties.SetName(CancelVerifyButton, L["Cancel"]);
+        AutomationProperties.SetName(VerifyErrorLogButton, L["ViewErrorLog"]);
+        AutomationProperties.SetName(StatsErrorsButton, L["ViewErrorLog"]);
+        AutomationProperties.SetName(HeaderErrorLogButton, L["ViewErrorLog"]);
+
+        // Inspection view
+        InspectTitle.Text = L["InspectTitle"];
+        InspectFileNameLabel.Text = L["InspectFileNameLabel"];
+        InspectCategoryLabel.Text = L["InspectCategoryLabel"];
+        InspectSizeLabel.Text = L["InspectSizeLabel"];
+        InspectTypeLabel.Text = L["InspectTypeLabel"];
+        InspectResumeLabel.Text = L["InspectResumeLabel"];
+        InspectDestinationLabel.Text = L["InspectDestinationLabel"];
+        InspectChangeFolderButton.Content = L["ChangeFolder"];
+        InspectBackButton.Content = L["BackToEditUrl"];
+        FormatLabel.Text = L["FormatLabel"];
+        FormatNote.Text = L["MediaFormatNote"];
+        PlaylistFormatLabel.Text = L["FormatLabel"];
+        AutomationProperties.SetName(InspectFileNameTextBox, L["InspectFileNameLabel"]);
+        AutomationProperties.SetName(InspectChangeFolderButton, L["ChangeFolder"]);
+        AutomationProperties.SetName(InspectBackButton, L["BackToEditUrl"]);
         AutomationProperties.SetName(FormatCombo, L["FormatLabel"]);
-        RebuildFormatCombo();
+        AutomationProperties.SetName(PlaylistFormatCombo, L["FormatLabel"]);
+        RebuildFormatCombo(_currentInspection?.AvailableVideoHeights);
+        RebuildPlaylistFormatCombo();
         UpdateStartButton();
+        UpdateVerifyButton();
+        RefreshDashboardStats();
+        RebuildCategoryCards();
+        RebuildJobsFilterCombo();
+        if (_currentInspection != null)
+            PopulateInspectionDetails(_currentInspection);
         PlaylistTitle.Text = L["PlaylistSelectionTitle"];
         PlaylistHint.Text = L["PlaylistSelectionHint"];
         SelectAllButton.Content = L["SelectAll"];
@@ -346,6 +404,7 @@ public partial class MainWindow : Window
         OpenFolderButton.Content = L["OpenFolder"];
         OpenFileButton.Content = L["OpenFile"];
         TechnicalDetailsButton.Content = L["TechnicalDetails"];
+        DownloadErrorLogButton.Content = L["ViewErrorLog"];
         EngineHelpButton.Content = L["EngineUpdate"];
         AutomationProperties.SetName(PauseButton, L["PauseDownload"]);
         AutomationProperties.SetName(ResumeButton, L["ResumeDownload"]);
@@ -354,6 +413,7 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(OpenFolderButton, L["OpenFolder"]);
         AutomationProperties.SetName(OpenFileButton, L["OpenFile"]);
         AutomationProperties.SetName(TechnicalDetailsButton, L["TechnicalDetails"]);
+        AutomationProperties.SetName(DownloadErrorLogButton, L["ViewErrorLog"]);
         AutomationProperties.SetName(EngineHelpButton, L["EngineUpdate"]);
         UpdateDownloadActions();
 
@@ -383,20 +443,44 @@ public partial class MainWindow : Window
         return "FormatBest";
     }
 
-    private void RebuildFormatCombo()
+    private void RebuildFormatCombo(IReadOnlyList<int>? availableHeights = null)
     {
         _isUpdatingFormat = true;
         FormatCombo.Items.Clear();
         ComboBoxItem? selected = null;
         foreach (var (key, locKey) in FormatOptions)
         {
+            if (availableHeights is { Count: > 0 } && int.TryParse(key, out var targetHeight))
+            {
+                if (!availableHeights.Any(h => h >= targetHeight - 20))
+                    continue;
+            }
             var item = new ComboBoxItem { Content = L[locKey], Tag = key };
             AutomationProperties.SetName(item, L[locKey]);
             FormatCombo.Items.Add(item);
             if (key == _formatKey) selected = item;
         }
         FormatCombo.SelectedItem = selected ?? FormatCombo.Items[0];
+        if (FormatCombo.SelectedItem is ComboBoxItem selItem && selItem.Tag is string selKey)
+            _formatKey = selKey;
         _isUpdatingFormat = false;
+    }
+
+    private void RebuildPlaylistFormatCombo()
+    {
+        _isUpdatingFormat = true;
+        PlaylistFormatCombo.Items.Clear();
+        ComboBoxItem? selected = null;
+        foreach (var (key, locKey) in FormatOptions)
+        {
+            var item = new ComboBoxItem { Content = L[locKey], Tag = key };
+            AutomationProperties.SetName(item, L[locKey]);
+            PlaylistFormatCombo.Items.Add(item);
+            if (key == _formatKey) selected = item;
+        }
+        PlaylistFormatCombo.SelectedItem = selected ?? PlaylistFormatCombo.Items[0];
+        _isUpdatingFormat = false;
+        UpdatePlaylistDestinationPreview();
     }
 
     private void FormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -406,6 +490,159 @@ public partial class MainWindow : Window
         {
             _formatKey = key;
             SaveSettings();
+            if (_currentInspection is { IsMedia: true })
+                UpdateInspectionDestinationPreview(_currentInspection);
+        }
+    }
+
+    private void PlaylistFormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingFormat) return;
+        if (PlaylistFormatCombo.SelectedItem is ComboBoxItem { Tag: string key })
+        {
+            _formatKey = key;
+            SaveSettings();
+            UpdatePlaylistDestinationPreview();
+        }
+    }
+
+    private void UpdatePlaylistDestinationPreview()
+    {
+        var category = FileCategorizer.CategoryFromMediaFormat(_formatKey);
+        var target = FileCategorizer.ResolveTargetFolder(_downloadFolder, category, L.Language, _autoOrganizeByCategory);
+        var exists = Directory.Exists(target);
+        var note = exists ? L["InspectFolderExists"] : L["InspectFolderWillCreate"];
+        PlaylistDestinationText.Text = $"{L["InspectDestinationLabel"]} {target} — {note}";
+    }
+
+    private void RebuildJobsFilterCombo()
+    {
+        var prevTag = (JobsFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+        _suppressFilter = true;
+        JobsFilterCombo.Items.Clear();
+        var items = new List<(string Tag, string Text)>
+        {
+            ("all", L["FilterAll"]),
+            ("active", L["FilterActive"]),
+            ("completed", L["FilterCompleted"]),
+            ("failed", L["FilterFailed"])
+        };
+        foreach (var cat in FileCategorizer.AllCategories)
+            items.Add(("cat:" + cat, $"{FileCategorizer.GetIcon(cat)} {L[FileCategorizer.GetLocalizationKey(cat)]}"));
+
+        ComboBoxItem? match = null;
+        foreach (var (tag, text) in items)
+        {
+            var item = new ComboBoxItem { Content = text, Tag = tag };
+            AutomationProperties.SetName(item, text);
+            JobsFilterCombo.Items.Add(item);
+            if (tag == prevTag) match = item;
+        }
+        JobsFilterCombo.SelectedItem = match ?? JobsFilterCombo.Items[0];
+        _suppressFilter = false;
+        AutomationProperties.SetName(JobsFilterCombo, L["FilterLabel"]);
+    }
+
+    private void JobsFilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFilter) return;
+        _jobsView?.Refresh();
+    }
+
+    private bool FilterJobPredicate(object item)
+    {
+        if (item is not DownloadJob job) return false;
+        var tag = (JobsFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+        if (tag == "all") return true;
+        if (tag == "active") return job.State is JobState.Queued or JobState.Resolving or JobState.Downloading or JobState.Paused;
+        if (tag == "completed") return job.State == JobState.Completed;
+        if (tag == "failed") return job.State == JobState.Failed;
+        if (tag.StartsWith("cat:", StringComparison.Ordinal) &&
+            Enum.TryParse<FileCategory>(tag[4..], out var cat))
+            return job.Category == cat;
+        return true;
+    }
+
+    private void RefreshDashboardStats()
+    {
+        var active = _jobs.Count(j => j.State is JobState.Downloading or JobState.Resolving or JobState.Queued);
+        var completed = _jobs.Count(j => j.State == JobState.Completed) +
+                        _history.Count(h => h.Status == L["StatusDone"] && _jobs.All(j => j.Url != h.Url));
+        var errors = ErrorLogService.Instance.ErrorCount;
+
+        StatsActiveText.Text = L.Format("StatsActive", active);
+        StatsCompletedText.Text = L.Format("StatsCompleted", completed);
+        StatsErrorsButton.Content = L.Format("StatsErrors", errors);
+        StatsErrorsButton.SetResourceReference(Control.ForegroundProperty, errors > 0 ? "DangerBrush" : "TextBrush");
+        HeaderErrorLogButton.Content = errors > 0 ? $"⚠ {L["ErrorLogTitle"]} ({errors})" : $"📋 {L["ErrorLogTitle"]}";
+    }
+
+    private void RebuildCategoryCards()
+    {
+        CategoriesPanel.Children.Clear();
+        foreach (var cat in FileCategorizer.AllCategories)
+        {
+            var catName = L[FileCategorizer.GetLocalizationKey(cat)];
+            var icon = FileCategorizer.GetIcon(cat);
+            var folderName = FileCategorizer.GetFolderName(cat, L.Language);
+            var count = _jobs.Count(j => j.Category == cat) +
+                        _history.Count(h => string.Equals(h.Category, cat.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                                            _jobs.All(j => j.Url != h.Url));
+
+            var stack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(new TextBlock
+            {
+                Text = icon,
+                FontSize = 16,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = catName,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = _autoOrganizeByCategory ? folderName + (count > 0 ? $" · {L.Format("CategoryItemCount", count)}" : "") : L.Format("CategoryItemCount", count),
+                FontSize = 11,
+                Opacity = 0.75
+            });
+            stack.Children.Add(textStack);
+
+            var capturedCat = cat;
+            var btn = new Button
+            {
+                Content = stack,
+                Style = (Style)FindResource("SecondaryButton"),
+                MinWidth = 122,
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(4),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                ToolTip = L.Format("CategoryFolderTooltip", catName)
+            };
+            AutomationProperties.SetName(btn, $"{catName} — {L.Format("CategoryFolderTooltip", catName)}");
+            btn.Click += (_, _) => OpenCategoryFolder(capturedCat);
+            CategoriesPanel.Children.Add(btn);
+        }
+    }
+
+    private void OpenCategoryFolder(FileCategory category)
+    {
+        EnsureDownloadFolder();
+        var catName = L[FileCategorizer.GetLocalizationKey(category)];
+        try
+        {
+            var folder = FileCategorizer.EnsureTargetFolder(_downloadFolder, category, L.Language, _autoOrganizeByCategory, out _);
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+            Announce(L.Format("CategoryFolderOpened", catName));
+        }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "FileSystem", catName, _downloadFolder, L["OpenFolderError"]);
+            Announce(L["OpenFolderError"]);
         }
     }
 
@@ -413,7 +650,10 @@ public partial class MainWindow : Window
     {
         foreach (var job in _jobs)
         {
-            job.FormatLabel = L[FormatLocKey(job.FormatKey)];
+            job.CategoryLabel = L[FileCategorizer.GetLocalizationKey(job.Category)];
+            job.FormatLabel = job.IsDirectFile
+                ? (string.IsNullOrWhiteSpace(Path.GetExtension(job.Name)) ? "" : Path.GetExtension(job.Name).TrimStart('.').ToUpperInvariant())
+                : L[FormatLocKey(job.FormatKey)];
             if (job.State == JobState.Queued) job.Status = L["StatusQueued"];
             else if (job.State == JobState.Resolving) job.Status = L["StatusResolving"];
             else if (job.State == JobState.Paused) job.Status = L["StatusPaused"];
@@ -423,12 +663,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateStartButton()
+    private void UpdateVerifyButton()
     {
         var hasText = !string.IsNullOrWhiteSpace(UrlTextBox.Text);
-        StartButton.Content = hasText ? L["StartDownload"] : L["AddToList"];
-        StartButton.IsEnabled = hasText && !_isPreparingPlaylist;
-        AutomationProperties.SetName(StartButton, hasText ? L["StartDownload"] : L["AddToList"]);
+        VerifyButton.Content = L["VerifyLink"];
+        VerifyButton.IsEnabled = hasText && !_isVerifying;
+        AutomationProperties.SetName(VerifyButton, L["VerifyLink"]);
+    }
+
+    private void UpdateStartButton()
+    {
+        StartButton.Content = _autoStart ? L["StartDownload"] : L["AddToList"];
+        StartButton.IsEnabled = _currentInspection != null;
+        AutomationProperties.SetName(StartButton, StartButton.Content?.ToString() ?? L["StartDownload"]);
     }
 
     private void UpdateTopBar()
@@ -444,9 +691,26 @@ public partial class MainWindow : Window
     private void ShowHome(bool focusUrl = true)
     {
         HomeView.Visibility = Visibility.Visible;
+        InspectionView.Visibility = Visibility.Collapsed;
         DownloadView.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Collapsed;
+        RefreshDashboardStats();
+        RebuildCategoryCards();
         if (focusUrl) UrlTextBox.Focus();
+    }
+
+    private void ShowInspection(LinkInspectionResult result)
+    {
+        _currentInspection = result;
+        _overrideOutputFolder = null;
+        HomeView.Visibility = Visibility.Collapsed;
+        DownloadView.Visibility = Visibility.Collapsed;
+        PlaylistView.Visibility = Visibility.Collapsed;
+        InspectionView.Visibility = Visibility.Visible;
+        PopulateInspectionDetails(result);
+        UpdateStartButton();
+        if (result.IsMedia) FormatCombo.Focus();
+        else StartButton.Focus();
     }
 
     private void ShowDownload(DownloadJob job, bool focusAction = false)
@@ -454,6 +718,7 @@ public partial class MainWindow : Window
         _selectedJob = job;
         DownloadView.DataContext = job;
         HomeView.Visibility = Visibility.Collapsed;
+        InspectionView.Visibility = Visibility.Collapsed;
         DownloadView.Visibility = Visibility.Visible;
         PlaylistView.Visibility = Visibility.Collapsed;
         UpdateDownloadActions();
@@ -492,6 +757,7 @@ public partial class MainWindow : Window
         BackHomeButton.Visibility = Visibility.Visible;
         TechnicalDetailsButton.Visibility = state == JobState.Failed && !string.IsNullOrWhiteSpace(_selectedJob.TechnicalError)
             ? Visibility.Visible : Visibility.Collapsed;
+        DownloadErrorLogButton.Visibility = state == JobState.Failed ? Visibility.Visible : Visibility.Collapsed;
         EngineHelpButton.Visibility = state == JobState.Failed &&
             ErrorTranslator.Translate(_selectedJob.TechnicalError, L) == L["ErrorBotCheck"]
             ? Visibility.Visible : Visibility.Collapsed;
@@ -543,22 +809,34 @@ public partial class MainWindow : Window
     // Download workflow
     // ---------------------------------------------------------------------
 
-    private void UrlTextBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateStartButton();
+    private void UrlTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        VerifyErrorPanel.Visibility = Visibility.Collapsed;
+        UpdateVerifyButton();
+    }
 
     private async void UrlTextBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            await StartDownloadFromInput();
+            await VerifyLinkFromInputAsync();
         }
     }
 
-    private async void StartButton_Click(object sender, RoutedEventArgs e) => await StartDownloadFromInput();
+    private async void VerifyButton_Click(object sender, RoutedEventArgs e) => await VerifyLinkFromInputAsync();
 
-    private async Task StartDownloadFromInput()
+    private void CancelVerifyButton_Click(object sender, RoutedEventArgs e)
     {
+        try { _verifyCts?.Cancel(); } catch { }
+    }
+
+    private async Task VerifyLinkFromInputAsync()
+    {
+        if (_isVerifying) return;
         var url = UrlTextBox.Text.Trim();
+        VerifyErrorPanel.Visibility = Visibility.Collapsed;
+
         if (string.IsNullOrWhiteSpace(url))
         {
             Announce(L["UrlEmpty"]);
@@ -569,12 +847,215 @@ public partial class MainWindow : Window
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             Announce(L["InvalidUrl"]);
-            MessageBox.Show(this, L["InvalidUrl"], L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            VerifyErrorText.Text = L["InvalidUrl"];
+            VerifyErrorPanel.Visibility = Visibility.Visible;
+            ErrorLogService.Instance.LogWarning("Verify", url, L["InvalidUrl"], "Invalid URL scheme or syntax.", url);
             UrlTextBox.Focus();
             return;
         }
 
-        if (_formatKey is "mp3" or "m4a" or "wav" && Tools.FindFfmpeg() == null)
+        EnsureDownloadFolder();
+        _isVerifying = true;
+        _verifyCts?.Cancel();
+        _verifyCts?.Dispose();
+        _verifyCts = new CancellationTokenSource();
+        VerifyingPanel.Visibility = Visibility.Visible;
+        UpdateVerifyButton();
+        Announce(L["VerifyingLink"]);
+
+        try
+        {
+            var result = await _service.InspectLinkAsync(uri.AbsoluteUri, _cookiesBrowser, _verifyCts.Token);
+            if (!IsLoaded) return;
+
+            if (result.IsPlaylist && result.Playlist != null)
+            {
+                UrlTextBox.Clear();
+                ShowPlaylistSelection(uri.AbsoluteUri, result.Playlist);
+                return;
+            }
+
+            ShowInspection(result);
+            var sizeText = FormatInspectionSize(result);
+            var cat = GetEffectiveCategory(result);
+            var catName = L[FileCategorizer.GetLocalizationKey(cat)];
+            var dest = GetEffectiveDestinationFolder(cat);
+            Announce(L.Format("InspectReadyAnnounce", result.DisplayName, catName, sizeText, dest));
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded) Announce(L["InspectCanceled"]);
+        }
+        catch (Exception ex)
+        {
+            var friendly = ErrorTranslator.Translate(ex.Message, L);
+            VerifyErrorText.Text = L.Format("InspectFailed", friendly);
+            VerifyErrorPanel.Visibility = Visibility.Visible;
+            ErrorLogService.Instance.LogError("Verify", uri.Host, friendly, ex.ToString(), uri.AbsoluteUri);
+            Announce(L.Format("InspectFailed", friendly));
+        }
+        finally
+        {
+            _isVerifying = false;
+            VerifyingPanel.Visibility = Visibility.Collapsed;
+            UpdateVerifyButton();
+        }
+    }
+
+    private FileCategory GetEffectiveCategory(LinkInspectionResult result)
+    {
+        if (result.IsMedia)
+            return FileCategorizer.CategoryFromMediaFormat(_formatKey);
+        var editedName = InspectFileNameTextBox.Text.Trim();
+        var nameForCat = !string.IsNullOrWhiteSpace(editedName) ? editedName : result.DisplayName;
+        return FileCategorizer.Categorize(nameForCat, result.MimeType);
+    }
+
+    private string GetEffectiveDestinationFolder(FileCategory category)
+    {
+        if (!string.IsNullOrWhiteSpace(_overrideOutputFolder))
+            return _overrideOutputFolder;
+        return FileCategorizer.ResolveTargetFolder(_downloadFolder, category, L.Language, _autoOrganizeByCategory);
+    }
+
+    private string FormatInspectionSize(LinkInspectionResult result)
+    {
+        var parts = new List<string>();
+        if (result.FileSizeBytes is long size && size > 0)
+            parts.Add(DownloadService.FormatBytes(size));
+        if (result.DurationSeconds is double dur && dur > 0)
+            parts.Add(TimeSpan.FromSeconds(dur).ToString(dur >= 3600 ? @"h\:mm\:ss" : @"m\:ss"));
+        return parts.Count > 0 ? string.Join(" · ", parts) : L["Unknown"];
+    }
+
+    private void PopulateInspectionDetails(LinkInspectionResult result)
+    {
+        InspectUrlText.Text = result.Uri.AbsoluteUri;
+        InspectFileNameTextBox.Text = result.DisplayName;
+        InspectFileNameTextBox.IsReadOnly = !result.IsDirectFile;
+        InspectSizeValue.Text = FormatInspectionSize(result);
+
+        var typeParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(result.Extension))
+            typeParts.Add(result.Extension.TrimStart('.').ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(result.MimeType))
+            typeParts.Add(result.MimeType);
+        else if (!string.IsNullOrWhiteSpace(result.SourceHost))
+            typeParts.Add(result.SourceHost);
+        InspectTypeValue.Text = typeParts.Count > 0 ? string.Join(" · ", typeParts) : result.SourceHost;
+
+        InspectResumeValue.Text = result.SupportsResume switch
+        {
+            true => L["InspectResumeYes"],
+            false => L["InspectResumeNo"],
+            null => L["Unknown"]
+        };
+
+        if (!string.IsNullOrWhiteSpace(result.Warning))
+        {
+            InspectWarningText.Text = L["InspectWarningLabel"] + " (" + result.Warning + ")";
+            InspectWarningBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            InspectWarningBanner.Visibility = Visibility.Collapsed;
+        }
+
+        if (result.IsMedia)
+        {
+            InspectDirectNoteBorder.Visibility = Visibility.Collapsed;
+            InspectFormatPanel.Visibility = Visibility.Visible;
+            RebuildFormatCombo(result.AvailableVideoHeights);
+            if (result.AvailableVideoHeights.Count > 0)
+            {
+                var heightsText = string.Join(", ", result.AvailableVideoHeights.Distinct().OrderByDescending(h => h).Take(5).Select(h => $"{h}p"));
+                FormatNote.Text = L["MediaFormatNote"] + " " + L.Format("MediaFormatsDetected", heightsText);
+            }
+            else
+            {
+                FormatNote.Text = L["MediaFormatNote"];
+            }
+        }
+        else
+        {
+            InspectFormatPanel.Visibility = Visibility.Collapsed;
+            InspectDirectNoteBorder.Visibility = Visibility.Visible;
+            InspectDirectNoteText.Text = !string.IsNullOrWhiteSpace(result.Extension)
+                ? L.Format("DirectFileNote", result.Extension.TrimStart('.').ToUpperInvariant())
+                : L["DirectFileNoteNoExt"];
+        }
+
+        UpdateInspectionDestinationPreview(result);
+    }
+
+    private void UpdateInspectionDestinationPreview(LinkInspectionResult result)
+    {
+        var category = GetEffectiveCategory(result);
+        var catName = L[FileCategorizer.GetLocalizationKey(category)];
+        InspectCategoryIcon.Text = FileCategorizer.GetIcon(category);
+        InspectCategoryBadge.Text = catName;
+        InspectCategoryValue.Text = catName;
+
+        var dest = GetEffectiveDestinationFolder(category);
+        InspectDestinationPath.Text = dest;
+        if (!string.IsNullOrWhiteSpace(_overrideOutputFolder))
+        {
+            InspectDestinationStatus.Text = L["InspectFolderCustom"];
+            InspectDestinationStatus.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        }
+        else if (Directory.Exists(dest))
+        {
+            InspectDestinationStatus.Text = L["InspectFolderExists"];
+            InspectDestinationStatus.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        }
+        else
+        {
+            InspectDestinationStatus.Text = L["InspectFolderWillCreate"];
+            InspectDestinationStatus.SetResourceReference(TextBlock.ForegroundProperty, "SuccessBrush");
+        }
+    }
+
+    private void InspectFileNameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_currentInspection is { IsDirectFile: true })
+            UpdateInspectionDestinationPreview(_currentInspection);
+    }
+
+    private void InspectChangeFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentInspection == null) return;
+        var current = GetEffectiveDestinationFolder(GetEffectiveCategory(_currentInspection));
+        var dialog = new OpenFolderDialog
+        {
+            Title = L["InspectDestinationLabel"],
+            InitialDirectory = Directory.Exists(current)
+                ? current
+                : (Directory.Exists(_downloadFolder) ? _downloadFolder : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            _overrideOutputFolder = dialog.FolderName;
+            UpdateInspectionDestinationPreview(_currentInspection);
+        }
+    }
+
+    private void InspectBackButton_Click(object sender, RoutedEventArgs e)
+    {
+        _currentInspection = null;
+        _overrideOutputFolder = null;
+        ShowHome(focusUrl: true);
+    }
+
+    private void StartButton_Click(object sender, RoutedEventArgs e)
+    {
+        var inspection = _currentInspection;
+        if (inspection == null)
+        {
+            ShowHome(focusUrl: true);
+            return;
+        }
+
+        if (inspection.IsMedia && _formatKey is "mp3" or "m4a" or "wav" && Tools.FindFfmpeg() == null)
         {
             Announce(L["FormatRequiredFfmpeg"]);
             MessageBox.Show(this, L["FormatRequiredFfmpeg"], L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -583,41 +1064,84 @@ public partial class MainWindow : Window
         }
 
         EnsureDownloadFolder();
-        PlaylistMetadata? metadata = null;
-        var shouldFetchPlaylistMetadata = !DownloadService.IsKnownDirectExtension(uri) && UriHasPlaylistHint(uri);
-        if (shouldFetchPlaylistMetadata)
+        var category = GetEffectiveCategory(inspection);
+        string targetFolder;
+        try
         {
-            _isPreparingPlaylist = true;
-            UpdateStartButton();
-            Announce(L["FetchingPlaylist"]);
-            metadata = await _service.FetchPlaylistMetadataAsync(uri.AbsoluteUri);
-            _isPreparingPlaylist = false;
+            if (!string.IsNullOrWhiteSpace(_overrideOutputFolder))
+            {
+                Directory.CreateDirectory(_overrideOutputFolder);
+                targetFolder = _overrideOutputFolder;
+            }
+            else
+            {
+                targetFolder = FileCategorizer.EnsureTargetFolder(_downloadFolder, category, L.Language, _autoOrganizeByCategory, out _);
+            }
         }
-        UpdateStartButton();
-        if (metadata?.IsPlaylist == true && metadata.VideoCount > 1)
+        catch (Exception ex)
         {
-            UrlTextBox.Clear();
-            ShowPlaylistSelection(uri.AbsoluteUri, metadata);
+            var friendly = ErrorTranslator.Translate(ex.Message, L);
+            ErrorLogService.Instance.LogException(ex, "FileSystem", inspection.DisplayName, inspection.Uri.AbsoluteUri, friendly);
+            Announce(friendly);
+            MessageBox.Show(this, friendly, L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
-        if (metadata == null && UriHasPlaylistHint(uri))
-            Announce(L["PlaylistMetadataFailed"]);
-        AddDownloadJob(uri, playlistMode: false);
+
+        var customName = inspection.IsDirectFile ? InspectFileNameTextBox.Text.Trim() : "";
+        var displayName = !string.IsNullOrWhiteSpace(customName) ? customName : inspection.DisplayName;
+        var extLabel = !string.IsNullOrWhiteSpace(inspection.Extension) ? inspection.Extension.TrimStart('.').ToUpperInvariant() : "";
+
+        _currentInspection = null;
+        _overrideOutputFolder = null;
+        AddDownloadJob(
+            inspection.Uri,
+            playlistMode: false,
+            playlistItems: "",
+            name: displayName,
+            category: category,
+            outputFolder: targetFolder,
+            isDirectFile: inspection.IsDirectFile,
+            customFileName: customName,
+            formatLabelOverride: inspection.IsDirectFile ? extLabel : null,
+            detectedMime: inspection.MimeType);
     }
 
-    private bool UriHasPlaylistHint(Uri uri)
-        => uri.Query.Contains("list=", StringComparison.OrdinalIgnoreCase) ||
-           uri.AbsolutePath.Contains("playlist", StringComparison.OrdinalIgnoreCase) ||
-           uri.AbsolutePath.Contains("/set/", StringComparison.OrdinalIgnoreCase) ||
-           uri.AbsolutePath.Contains("/album/", StringComparison.OrdinalIgnoreCase);
-
-    private void AddDownloadJob(Uri uri, bool playlistMode, string playlistItems = "", string? name = null)
+    private void AddDownloadJob(
+        Uri uri,
+        bool playlistMode,
+        string playlistItems = "",
+        string? name = null,
+        FileCategory? category = null,
+        string? outputFolder = null,
+        bool isDirectFile = false,
+        string customFileName = "",
+        string? formatLabelOverride = null,
+        string detectedMime = "")
     {
+        EnsureDownloadFolder();
+        var resolvedCategory = category ?? (playlistMode
+            ? FileCategorizer.CategoryFromMediaFormat(_formatKey)
+            : FileCategorizer.Categorize(name ?? uri.LocalPath, detectedMime));
+
+        var resolvedFolder = outputFolder;
+        if (string.IsNullOrWhiteSpace(resolvedFolder))
+        {
+            try
+            {
+                resolvedFolder = FileCategorizer.EnsureTargetFolder(_downloadFolder, resolvedCategory, L.Language, _autoOrganizeByCategory, out _);
+            }
+            catch (Exception ex)
+            {
+                resolvedFolder = _downloadFolder;
+                ErrorLogService.Instance.LogException(ex, "FileSystem", name ?? uri.Host, uri.AbsoluteUri, L["ErrorFolderAccess"]);
+            }
+        }
+
         var job = new DownloadJob
         {
             Url = uri.AbsoluteUri,
-            Name = name ?? uri.Host,
-            OutputFolder = _downloadFolder,
+            Name = string.IsNullOrWhiteSpace(name) ? uri.Host : name,
+            OutputFolder = resolvedFolder,
             State = JobState.Queued,
             Status = L["StatusQueued"],
             ProgressText = "0%",
@@ -626,7 +1150,12 @@ public partial class MainWindow : Window
             SpeedText = "",
             Progress = 0,
             FormatKey = _formatKey,
-            FormatLabel = L[FormatLocKey(_formatKey)],
+            FormatLabel = formatLabelOverride ?? L[FormatLocKey(_formatKey)],
+            Category = resolvedCategory,
+            CategoryLabel = L[FileCategorizer.GetLocalizationKey(resolvedCategory)],
+            IsDirectFile = isDirectFile,
+            CustomFileName = customFileName,
+            DetectedMime = detectedMime,
             CookiesBrowser = _cookiesBrowser,
             PlaylistMode = playlistMode,
             PlaylistItems = playlistItems
@@ -641,6 +1170,8 @@ public partial class MainWindow : Window
         ShowDownload(job, focusAction: true);
         _isListOpen = true;
         UpdateTopBar();
+        RefreshDashboardStats();
+        RebuildCategoryCards();
         AppendLog(L["Added"] + " " + job.Url);
         StatusText.Announce(L["Added"]);
         if (_autoStart) _ = ProcessQueueAsync();
@@ -663,11 +1194,13 @@ public partial class MainWindow : Window
         _playlistUrl = url;
         _playlistMetadata = metadata;
         HomeView.Visibility = Visibility.Collapsed;
+        InspectionView.Visibility = Visibility.Collapsed;
         DownloadView.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Visible;
         PlaylistTitle.Text = metadata.Name;
         PlaylistCount.Text = L.Format("PlaylistVideoCount", metadata.VideoCount);
         PlaylistListBox.ItemsSource = metadata.Entries;
+        RebuildPlaylistFormatCombo();
         RangeFromText.Clear();
         RangeToText.Clear();
         foreach (var entry in metadata.Entries) entry.IsSelected = false;
@@ -742,9 +1275,21 @@ public partial class MainWindow : Window
         Announce(L.Format("PlaylistRangeSelected", from, to));
     }
 
+    private bool EnsureFfmpegForSelectedFormat()
+    {
+        if (_formatKey is "mp3" or "m4a" or "wav" && Tools.FindFfmpeg() == null)
+        {
+            Announce(L["FormatRequiredFfmpeg"]);
+            MessageBox.Show(this, L["FormatRequiredFfmpeg"], L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        return true;
+    }
+
     private void DownloadSelectedButton_Click(object sender, RoutedEventArgs e)
     {
         if (_playlistMetadata == null || !Uri.TryCreate(_playlistUrl, UriKind.Absolute, out var uri)) return;
+        if (!EnsureFfmpegForSelectedFormat()) { PlaylistFormatCombo.Focus(); return; }
         var items = PlaylistMetadata.BuildPlaylistItems(_playlistMetadata.Entries);
         if (string.IsNullOrWhiteSpace(items)) return;
         AddDownloadJob(uri, playlistMode: true, playlistItems: items, name: _playlistMetadata.Name);
@@ -753,6 +1298,7 @@ public partial class MainWindow : Window
     private void EntirePlaylistButton_Click(object sender, RoutedEventArgs e)
     {
         if (_playlistMetadata == null || !Uri.TryCreate(_playlistUrl, UriKind.Absolute, out var uri)) return;
+        if (!EnsureFfmpegForSelectedFormat()) { PlaylistFormatCombo.Focus(); return; }
         var bytes = _playlistMetadata.EstimateSizeBytes(_formatKey);
         var size = FormatEstimatedSize(bytes);
         var answer = MessageBox.Show(this, L.Format("ConfirmEntirePlaylist", _playlistMetadata.VideoCount, size, _playlistMetadata.KnownDurationCount),
@@ -856,6 +1402,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            ErrorLogService.Instance.LogException(ex, "FileSystem", _selectedJob?.Name ?? "", folder, L["OpenFolderError"]);
             Announce(L["OpenFolderError"]);
             MessageBox.Show(this, L["OpenFolderError"] + "\n" + ex.Message, L["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -1120,14 +1667,26 @@ public partial class MainWindow : Window
         {
             _history.Clear();
             SaveHistory();
+            RefreshDashboardStats();
+            RebuildCategoryCards();
             Announce(L["HistoryCleared"]);
         }, entry =>
         {
             if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri)) return;
-            AddDownloadJob(uri, playlistMode: false, name: entry.Name);
+            FileCategory? cat = Enum.TryParse<FileCategory>(entry.Category, out var parsed) ? parsed : null;
+            AddDownloadJob(uri, playlistMode: false, name: entry.Name, category: cat, outputFolder: entry.Folder);
         })
         { Owner = this };
         window.ShowDialog();
+    }
+
+    private void MenuErrorLog_Click(object sender, RoutedEventArgs e) => OpenErrorLog();
+
+    private void OpenErrorLog()
+    {
+        var window = new ErrorLogWindow { Owner = this };
+        window.ShowDialog();
+        RefreshDashboardStats();
     }
 
     private void MenuHowTo_Click(object sender, RoutedEventArgs e) => OpenHelp(0);
@@ -1146,7 +1705,7 @@ public partial class MainWindow : Window
     {
         EnsureDownloadFolder();
         var announceProgress = _announceProgressStep switch { 25 => "every25", 0 => "completeOnly", _ => "every10" };
-        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates, _clipboardLinkCapture,
+        var dlg = new SettingsWindow(L.Language, _downloadFolder, _autoStart, _autoOrganizeByCategory, _keepHistory, _formatKey, _isDarkTheme, _checkUpdates, _clipboardLinkCapture,
             announceProgress, _cookiesBrowser, _skipQueueRestore,
             () => { _clipboardHandledUrls.Clear(); SaveSettings(); },
             () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused))
@@ -1155,6 +1714,7 @@ public partial class MainWindow : Window
         {
             _downloadFolder = dlg.FolderPath;
             _autoStart = dlg.AutoStart;
+            _autoOrganizeByCategory = dlg.AutoOrganizeByCategory;
             _keepHistory = dlg.KeepHistory;
             _formatKey = dlg.FormatKey;
             _checkUpdates = dlg.CheckUpdates;
@@ -1295,6 +1855,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            ErrorLogService.Instance.LogException(ex, "Update", info.LatestVersion ?? "update", info.InstallerDownloadUrl ?? "");
             StatusText.Announce(L.Format("UpdateCheckFailed", ex.Message));
             MessageBox.Show(this, L.Format("UpdateCheckFailed", ex.Message), L["CheckUpdatesTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -1382,13 +1943,9 @@ public partial class MainWindow : Window
                 SetListVisible(false);
                 return;
             }
-            if (DownloadView.Visibility == Visibility.Visible)
-            {
-                e.Handled = true;
-                ShowHome();
-                return;
-            }
-            if (PlaylistView.Visibility == Visibility.Visible)
+            if (InspectionView.Visibility == Visibility.Visible ||
+                DownloadView.Visibility == Visibility.Visible ||
+                PlaylistView.Visibility == Visibility.Visible)
             {
                 e.Handled = true;
                 ShowHome();
@@ -1429,6 +1986,12 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             ToggleList_Click(sender, e);
+            return;
+        }
+        if (ctrl && key == Key.L)
+        {
+            e.Handled = true;
+            OpenErrorLog();
             return;
         }
         if (ctrl && key == Key.P)
@@ -1502,7 +2065,12 @@ public partial class MainWindow : Window
                 UpdateDownloadActions();
             var stateChanged = !_lastJobState.TryGetValue(job.Id, out var priorState) || priorState != job.State;
             ProcessJobAnnouncements(job);
-            if (stateChanged) SaveQueue();
+            if (stateChanged)
+            {
+                SaveQueue();
+                RefreshDashboardStats();
+                RebuildCategoryCards();
+            }
         }
         UpdateMenuStatusName();
 
@@ -1563,6 +2131,7 @@ public partial class MainWindow : Window
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(job.Name)) parts.Add(job.Name);
+        if (!string.IsNullOrWhiteSpace(job.CategoryLabel)) parts.Add(L["CategoryLabel"] + " " + job.CategoryLabel);
         if (!string.IsNullOrWhiteSpace(job.FormatLabel)) parts.Add(L["FormatLabel"] + " " + job.FormatLabel);
         if (!string.IsNullOrWhiteSpace(job.Status)) parts.Add(job.Status);
         if (job.State is JobState.Downloading or JobState.Paused)
@@ -1663,6 +2232,9 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ErrorLogService.Instance.EntryAdded -= OnErrorLogChanged;
+        ErrorLogService.Instance.LogsCleared -= OnErrorLogsCleared;
+        try { _verifyCts?.Cancel(); _verifyCts?.Dispose(); } catch { }
         SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
         base.OnClosed(e);
     }
@@ -1704,6 +2276,7 @@ public partial class MainWindow : Window
                     if (s.Language == "en") L.Language = AppLanguage.English;
                     else if (s.Language == "ar") L.Language = AppLanguage.Arabic;
                     _autoStart = s.AutoStart ?? true;
+                    _autoOrganizeByCategory = s.AutoOrganizeByCategory ?? true;
                     _keepHistory = s.KeepHistory ?? true;
                     _checkUpdates = s.CheckUpdates ?? true;
                     _clipboardLinkCapture = s.ClipboardLinkCapture ?? true;
@@ -1742,6 +2315,7 @@ public partial class MainWindow : Window
                 Folder = _downloadFolder,
                 Language = L.IsEnglish ? "en" : "ar",
                 AutoStart = _autoStart,
+                AutoOrganizeByCategory = _autoOrganizeByCategory,
                 KeepHistory = _keepHistory,
                 CheckUpdates = _checkUpdates,
                 ClipboardLinkCapture = _clipboardLinkCapture,
@@ -1795,9 +2369,12 @@ public partial class MainWindow : Window
             Name = job.Name,
             Url = job.Url,
             Status = job.State == JobState.Completed ? L["StatusDone"] : (string.IsNullOrWhiteSpace(job.Error) ? L["StatusFailed"] : L["StatusFailed"] + ": " + job.Error),
-            Folder = job.OutputFolder
+            Folder = job.OutputFolder,
+            Category = job.Category.ToString()
         });
         SaveHistory();
+        RefreshDashboardStats();
+        RebuildCategoryCards();
     }
 
     private sealed class Settings
@@ -1805,6 +2382,7 @@ public partial class MainWindow : Window
         public string? Folder { get; set; }
         public string? Language { get; set; }
         public bool? AutoStart { get; set; }
+        public bool? AutoOrganizeByCategory { get; set; }
         public bool? KeepHistory { get; set; }
         public bool? CheckUpdates { get; set; }
         public bool? ClipboardLinkCapture { get; set; }
@@ -1834,7 +2412,11 @@ public partial class MainWindow : Window
     private void SaveQueue()
     {
         try { QueuePersistence.Save(QueuePath, _jobs); }
-        catch (Exception ex) { AppendLog(ex.ToString()); }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Queue", "SaveQueue", QueuePath);
+            AppendLog(ex.ToString());
+        }
     }
 
     private void LoadQueue()
@@ -1850,7 +2432,13 @@ public partial class MainWindow : Window
                     Url = saved.Url,
                     Name = saved.Name,
                     FormatKey = saved.FormatKey,
-                    FormatLabel = L[FormatLocKey(saved.FormatKey)],
+                    FormatLabel = saved.IsDirectFile
+                        ? (string.IsNullOrWhiteSpace(Path.GetExtension(saved.Name)) ? "" : Path.GetExtension(saved.Name).TrimStart('.').ToUpperInvariant())
+                        : L[FormatLocKey(saved.FormatKey)],
+                    Category = saved.Category,
+                    CategoryLabel = L[FileCategorizer.GetLocalizationKey(saved.Category)],
+                    CustomFileName = saved.CustomFileName,
+                    IsDirectFile = saved.IsDirectFile,
                     State = saved.State,
                     Status = saved.State == JobState.Failed ? L["StatusFailed"] :
                         saved.State == JobState.Paused ? L["StatusPaused"] : L["StatusQueued"],
@@ -1869,6 +2457,10 @@ public partial class MainWindow : Window
                 AlertText.Announce(L.Format("QueueRestored", restored.Count));
             }
         }
-        catch (Exception ex) { AppendLog(ex.ToString()); }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Queue", "LoadQueue", QueuePath);
+            AppendLog(ex.ToString());
+        }
     }
 }

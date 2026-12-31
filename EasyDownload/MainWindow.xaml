@@ -6,7 +6,7 @@
         xmlns:controls="clr-namespace:EasyDownload.Controls"
         xmlns:models="clr-namespace:EasyDownload.Models"
         mc:Ignorable="d"
-        Title="إيزي داونلود - التنزيل السهل" Height="780" Width="1140" MinHeight="600" MinWidth="880"
+        Title="إيزي داونلود - التنزيل السهل" Height="820" Width="1180" MinHeight="620" MinWidth="920"
         Icon="/Assets/app.ico"
         Background="{DynamicResource AppBackgroundBrush}"
         WindowStartupLocation="CenterScreen"
@@ -46,6 +46,7 @@
                     <Separator/>
                     <MenuItem x:Name="MenuDownloadList" Click="ToggleList_Click" InputGestureText="Ctrl+D"/>
                     <MenuItem x:Name="MenuHistory" Click="MenuHistory_Click"/>
+                    <MenuItem x:Name="MenuErrorLog" Click="MenuErrorLog_Click" InputGestureText="Ctrl+L"/>
                 </MenuItem>
                 <MenuItem x:Name="MenuView">
                     <MenuItem x:Name="MenuZoomIn" Click="MenuZoomIn_Click" InputGestureText="Ctrl+Plus"/>
@@ -88,7 +89,7 @@
             </Border>
 
             <!-- Header band -->
-            <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" Padding="22,11">
+            <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" Padding="22,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -109,9 +110,14 @@
                             <TextBlock x:Name="HeaderTagline" FontSize="13" Foreground="#E6F2FB" Margin="0,2,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
-                    <Border Grid.Column="2" VerticalAlignment="Center" Background="#33FFFFFF" CornerRadius="10" Padding="12,6">
-                        <TextBlock x:Name="HeaderVersion" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
-                    </Border>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="HeaderErrorLogButton" Click="MenuErrorLog_Click" Margin="0,0,10,0"
+                                MinWidth="0" Padding="12,6" FontSize="12" Background="#2EFFFFFF" BorderBrush="#66FFFFFF"
+                                Foreground="White"/>
+                        <Border VerticalAlignment="Center" Background="#33FFFFFF" CornerRadius="10" Padding="12,6">
+                            <TextBlock x:Name="HeaderVersion" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </Border>
 
@@ -147,45 +153,231 @@
 
                     <!-- Download list toggle (appears once there are downloads) -->
                     <Grid x:Name="TopBar" Grid.Row="0" Margin="0,0,0,8" Visibility="Collapsed">
-                        <Button x:Name="ToggleListButton" HorizontalAlignment="Left" Style="{StaticResource SecondaryButton}"
-                                Click="ToggleList_Click" MinWidth="180"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ToggleListButton" HorizontalAlignment="Left" Style="{StaticResource SecondaryButton}"
+                                    Click="ToggleList_Click" MinWidth="180"/>
+                        </StackPanel>
                     </Grid>
 
                     <Grid Grid.Row="1">
-                        <!-- Home / Start download -->
-                        <Border x:Name="HomeView" Style="{StaticResource Card}" VerticalAlignment="Center"
-                                HorizontalAlignment="Stretch" MaxWidth="900">
+                        <!-- Step 1: Home / Verify Link view (general download manager, no format before inspection) -->
+                        <StackPanel x:Name="HomeView" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="940">
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock x:Name="HomeTitle" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                    <TextBlock x:Name="HomeSubtitle" Style="{StaticResource MutedText}" FontSize="14" Margin="0,4,0,16"/>
+
+                                    <TextBlock x:Name="UrlLabel" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="UrlTextBox" Grid.Column="0" MinHeight="46" FontSize="15"
+                                                 TextChanged="UrlTextBox_TextChanged" KeyDown="UrlTextBox_KeyDown"/>
+                                        <Button x:Name="VerifyButton" Grid.Column="2" MinWidth="180" MinHeight="46"
+                                                Padding="20,10" FontSize="15" FontWeight="SemiBold" Click="VerifyButton_Click"/>
+                                    </Grid>
+                                    <TextBlock x:Name="DropHint" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+
+                                    <!-- Live verification indicator -->
+                                    <Border x:Name="VerifyingPanel" Visibility="Collapsed" Margin="0,14,0,0"
+                                            Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                            BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="VerifyingText" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                                           FontSize="13" Margin="0,0,0,6"/>
+                                                <ProgressBar IsIndeterminate="True" Height="8"/>
+                                            </StackPanel>
+                                            <Button x:Name="CancelVerifyButton" Grid.Column="2" Style="{StaticResource SecondaryButton}"
+                                                    MinWidth="95" Padding="12,6" Click="CancelVerifyButton_Click"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Verification error inline box -->
+                                    <Border x:Name="VerifyErrorPanel" Visibility="Collapsed" Margin="0,14,0,0"
+                                            Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource DangerBrush}"
+                                            BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="VerifyErrorText" Grid.Column="0" Foreground="{DynamicResource DangerBrush}"
+                                                       TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center"/>
+                                            <Button x:Name="VerifyErrorLogButton" Grid.Column="2" Style="{StaticResource SecondaryButton}"
+                                                    MinWidth="0" Padding="12,6" Click="MenuErrorLog_Click"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Quick Dashboard Stats -->
+                            <UniformGrid Columns="3" Margin="-5,0,-5,12">
+                                <Border Style="{StaticResource MetricBox}" Margin="5" Padding="14,10">
+                                    <TextBlock x:Name="StatsActiveText" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/>
+                                </Border>
+                                <Border Style="{StaticResource MetricBox}" Margin="5" Padding="14,10">
+                                    <TextBlock x:Name="StatsCompletedText" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center"/>
+                                </Border>
+                                <Button x:Name="StatsErrorsButton" Margin="5" Style="{StaticResource SecondaryButton}"
+                                        Padding="14,10" FontWeight="SemiBold" Click="MenuErrorLog_Click"
+                                        HorizontalContentAlignment="Center"/>
+                            </UniformGrid>
+
+                            <!-- Automatic Category Folders overview -->
+                            <Border Style="{StaticResource Card}" Padding="16">
+                                <StackPanel>
+                                    <TextBlock x:Name="CategoriesSectionTitle" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                    <TextBlock x:Name="CategoriesSectionHint" Style="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,12"/>
+                                    <WrapPanel x:Name="CategoriesPanel" Margin="-4,0,-4,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Step 2: File Verification & Post-Check Format Selection View -->
+                        <Border x:Name="InspectionView" Style="{StaticResource Card}" Visibility="Collapsed"
+                                VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="920">
                             <StackPanel>
-                                <TextBlock x:Name="HomeTitle" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
-                                <TextBlock x:Name="HomeSubtitle" Style="{StaticResource MutedText}" FontSize="14" Margin="0,4,0,16"/>
-
-                                <TextBlock x:Name="UrlLabel" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
-                                <TextBox x:Name="UrlTextBox" MinHeight="44" FontSize="15"
-                                         TextChanged="UrlTextBox_TextChanged" KeyDown="UrlTextBox_KeyDown"
-                                         />
-                                <TextBlock x:Name="DropHint" Style="{StaticResource MutedText}" Margin="0,6,0,14"/>
-
-                                <Grid>
+                                <!-- Header with category icon & pill -->
+                                <Grid Margin="0,0,0,16">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="12"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="FormatLabel" Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}"/>
-                                    <ComboBox x:Name="FormatCombo" Grid.Column="2" SelectionChanged="FormatCombo_SelectionChanged"
-                                              />
+                                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="12"
+                                            Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="InspectCategoryIcon" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock x:Name="InspectTitle" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                        <TextBlock x:Name="InspectUrlText" Style="{StaticResource MutedText}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" TextAlignment="Left" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="3" VerticalAlignment="Center" CornerRadius="10"
+                                            Background="{DynamicResource ListSelectedBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                            BorderThickness="1" Padding="12,5">
+                                        <TextBlock x:Name="InspectCategoryBadge" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}"/>
+                                    </Border>
                                 </Grid>
-                                <TextBlock x:Name="FormatNote" Style="{StaticResource MutedText}" Margin="0,6,0,18"/>
 
-                                <Button x:Name="StartButton" HorizontalAlignment="Right" MinWidth="220" Padding="22,11"
-                                        FontSize="15" FontWeight="SemiBold" Click="StartButton_Click"/>
+                                <!-- File name (editable for direct files) -->
+                                <TextBlock x:Name="InspectFileNameLabel" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,5"/>
+                                <TextBox x:Name="InspectFileNameTextBox" MinHeight="42" FontSize="14" Margin="0,0,0,14"
+                                         TextChanged="InspectFileNameTextBox_TextChanged"/>
+
+                                <!-- File Metadata grid -->
+                                <UniformGrid Columns="4" Margin="-4,0,-4,14">
+                                    <Border Style="{StaticResource MetricBox}" Margin="4">
+                                        <StackPanel>
+                                            <TextBlock x:Name="InspectCategoryLabel" Style="{StaticResource MetricLabel}"/>
+                                            <TextBlock x:Name="InspectCategoryValue" Style="{StaticResource MetricValue}" FontSize="15"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource MetricBox}" Margin="4">
+                                        <StackPanel>
+                                            <TextBlock x:Name="InspectSizeLabel" Style="{StaticResource MetricLabel}"/>
+                                            <TextBlock x:Name="InspectSizeValue" Style="{StaticResource MetricValue}" FontSize="15"
+                                                       FlowDirection="LeftToRight" TextAlignment="Right"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource MetricBox}" Margin="4">
+                                        <StackPanel>
+                                            <TextBlock x:Name="InspectTypeLabel" Style="{StaticResource MetricLabel}"/>
+                                            <TextBlock x:Name="InspectTypeValue" Style="{StaticResource MetricValue}" FontSize="14"
+                                                       FlowDirection="LeftToRight" TextAlignment="Right"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource MetricBox}" Margin="4">
+                                        <StackPanel>
+                                            <TextBlock x:Name="InspectResumeLabel" Style="{StaticResource MetricLabel}"/>
+                                            <TextBlock x:Name="InspectResumeValue" Style="{StaticResource MetricValue}" FontSize="15"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+
+                                <!-- Warning note if probe had incomplete headers -->
+                                <Border x:Name="InspectWarningBanner" Visibility="Collapsed" Margin="0,0,0,14"
+                                        Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource WarningBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                    <TextBlock x:Name="InspectWarningText" Foreground="{DynamicResource WarningBrush}"
+                                               TextWrapping="Wrap" FontSize="13"/>
+                                </Border>
+
+                                <!-- Direct file info note (no unnecessary format picker) -->
+                                <Border x:Name="InspectDirectNoteBorder" Visibility="Collapsed" Margin="0,0,0,14"
+                                        Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <TextBlock x:Name="InspectDirectNoteText" Foreground="{DynamicResource TextBrush}"
+                                               TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"/>
+                                </Border>
+
+                                <!-- Post-check Format selection (ONLY shown for verified media links) -->
+                                <Border x:Name="InspectFormatPanel" Visibility="Collapsed" Margin="0,0,0,14"
+                                        Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="14,12">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="14"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="FormatLabel" Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}"/>
+                                            <ComboBox x:Name="FormatCombo" Grid.Column="2" SelectionChanged="FormatCombo_SelectionChanged"/>
+                                        </Grid>
+                                        <TextBlock x:Name="FormatNote" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Destination folder preview -->
+                                <Border Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,18">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock x:Name="InspectDestinationLabel" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                                            <TextBlock x:Name="InspectDestinationPath" FontSize="13.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                            <TextBlock x:Name="InspectDestinationStatus" FontSize="12" Foreground="{DynamicResource SuccessBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button x:Name="InspectChangeFolderButton" Grid.Column="2" Style="{StaticResource SecondaryButton}"
+                                                MinWidth="120" VerticalAlignment="Center" Click="InspectChangeFolderButton_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Actions -->
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="InspectBackButton" Style="{StaticResource SecondaryButton}"
+                                            MinWidth="130" Margin="0,0,10,0" Click="InspectBackButton_Click"/>
+                                    <Button x:Name="StartButton" MinWidth="200" Padding="22,11"
+                                            FontSize="15" FontWeight="SemiBold" Click="StartButton_Click"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
                         <!-- Download screen -->
                         <Border x:Name="DownloadView" Style="{StaticResource Card}" Visibility="Collapsed"
-                                VerticalAlignment="Top" HorizontalAlignment="Stretch" MaxWidth="900">
+                                VerticalAlignment="Top" HorizontalAlignment="Stretch" MaxWidth="920">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
@@ -197,12 +389,29 @@
 
                                 <!-- Header -->
                                 <StackPanel Grid.Row="0">
-                                    <TextBlock x:Name="DownloadTitle" Text="{Binding Name}" FontSize="21" FontWeight="Bold"
-                                               Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="DownloadTitle" Grid.Column="0" Text="{Binding Name}" FontSize="21" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                        <Border Grid.Column="1" VerticalAlignment="Top" CornerRadius="8" Margin="10,0,0,0"
+                                                Background="{DynamicResource SubtleCardBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                                BorderThickness="1" Padding="10,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding CategoryIcon}" Margin="0,0,5,0" FontSize="13"/>
+                                                <TextBlock Text="{Binding CategoryLabel}" FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextBrush}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
                                     <TextBlock x:Name="DownloadUrl" Text="{Binding Url}" Style="{StaticResource MutedText}"
-                                               Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock x:Name="DownloadFormat" Text="{Binding FormatLabel}" Style="{StaticResource MutedText}"
-                                               Margin="0,2,0,0"/>
+                                               Margin="0,4,0,0" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" TextAlignment="Left"/>
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <TextBlock x:Name="DownloadFormat" Text="{Binding FormatLabel}" Style="{StaticResource MutedText}" Margin="0,0,16,0"/>
+                                        <TextBlock x:Name="DownloadFolderText" Text="{Binding OutputFolder}" Style="{StaticResource MutedText}"/>
+                                    </WrapPanel>
                                 </StackPanel>
 
                                 <!-- Status + big progress -->
@@ -212,8 +421,7 @@
                                         <TextBlock x:Name="DownloadStatus" Text="{Binding Status}" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="{Binding Progress}" Height="18"
-                                                 />
+                                    <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="{Binding Progress}" Height="18"/>
                                     <TextBlock Text="{Binding ProgressText}" HorizontalAlignment="Center" FontSize="13"
                                                Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0"
                                                FlowDirection="LeftToRight" TextAlignment="Center"/>
@@ -254,37 +462,45 @@
                                 </UniformGrid>
 
                                 <!-- Error / extra info -->
-                                <TextBlock x:Name="DownloadError" Grid.Row="3" Text="{Binding Error}"
-                                           Style="{StaticResource MutedText}" Foreground="{DynamicResource DangerBrush}"
-                                           Margin="4,14,150,0" VerticalAlignment="Top"/>
-                                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="4,14,4,0">
-                                    <Button x:Name="EngineHelpButton" Style="{StaticResource SecondaryButton}"
-                                            Click="EngineHelpButton_Click" Margin="4,0" Visibility="Collapsed"/>
-                                    <Button x:Name="TechnicalDetailsButton" Style="{StaticResource SecondaryButton}"
-                                            Click="TechnicalDetailsButton_Click" Margin="4,0" Visibility="Collapsed"/>
-                                </StackPanel>
+                                <Grid Grid.Row="3" Margin="4,14,4,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="DownloadError" Grid.Column="0" Text="{Binding Error}"
+                                               Style="{StaticResource MutedText}" Foreground="{DynamicResource DangerBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="EngineHelpButton" Style="{StaticResource SecondaryButton}"
+                                                Click="EngineHelpButton_Click" Margin="4,0" Visibility="Collapsed"/>
+                                        <Button x:Name="TechnicalDetailsButton" Style="{StaticResource SecondaryButton}"
+                                                Click="TechnicalDetailsButton_Click" Margin="4,0" Visibility="Collapsed"/>
+                                        <Button x:Name="DownloadErrorLogButton" Style="{StaticResource SecondaryButton}"
+                                                Click="MenuErrorLog_Click" Margin="4,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </Grid>
 
                                 <!-- Actions: only shown for the appropriate download state -->
-                                <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="-4,14,-4,0">
+                                <WrapPanel Grid.Row="4" Margin="-4,14,-4,0">
                                     <Button x:Name="PauseButton" Click="PauseButton_Click" MinWidth="120" Margin="4"/>
                                     <Button x:Name="ResumeButton" Click="ResumeButton_Click" MinWidth="120" Margin="4"/>
                                     <Button x:Name="CancelButton" Style="{StaticResource DangerButton}" Click="CancelButton_Click" MinWidth="120" Margin="4"/>
                                     <Button x:Name="OpenFolderButton" Style="{StaticResource SecondaryButton}" Click="OpenFolder_Click" MinWidth="140" Margin="4"/>
                                     <Button x:Name="OpenFileButton" Style="{StaticResource SecondaryButton}" Click="OpenFile_Click" MinWidth="110" Margin="4"/>
                                     <Button x:Name="BackHomeButton" Style="{StaticResource SecondaryButton}" Click="BackHome_Click" MinWidth="130" Margin="4"/>
-                                </StackPanel>
+                                </WrapPanel>
                             </Grid>
                         </Border>
 
-                        <!-- Playlist selection -->
+                        <!-- Playlist selection (with post-check format selection & folder preview) -->
                         <Border x:Name="PlaylistView" Style="{StaticResource Card}" Visibility="Collapsed"
-                                VerticalAlignment="Top" HorizontalAlignment="Stretch" MaxWidth="900">
+                                VerticalAlignment="Top" HorizontalAlignment="Stretch" MaxWidth="920">
                             <StackPanel>
                                 <TextBlock x:Name="PlaylistTitle" FontSize="21" FontWeight="Bold"
                                            Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="PlaylistCount" Style="{StaticResource MutedText}" Margin="0,4,0,10"/>
                                 <TextBlock x:Name="PlaylistHint" Style="{StaticResource MutedText}" Margin="0,0,0,8"/>
-                                <ListBox x:Name="PlaylistListBox" Height="330" SelectionMode="Single"
+                                <ListBox x:Name="PlaylistListBox" Height="290" SelectionMode="Single"
                                          PreviewKeyDown="PlaylistListBox_PreviewKeyDown"
                                          SelectionChanged="PlaylistListBox_SelectionChanged"
                                          KeyboardNavigation.DirectionalNavigation="Contained"
@@ -323,6 +539,26 @@
                                     <Button x:Name="RangeButton" Style="{StaticResource SecondaryButton}"
                                             Click="RangeButton_Click" Margin="8,0,0,0"/>
                                 </StackPanel>
+
+                                <!-- Post-check format selector for playlist -->
+                                <Border Margin="0,12,0,0" Background="{DynamicResource SubtleCardBrush}"
+                                        BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="PlaylistFormatLabel" Grid.Column="0" VerticalAlignment="Center"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                                            <ComboBox x:Name="PlaylistFormatCombo" Grid.Column="2" SelectionChanged="PlaylistFormatCombo_SelectionChanged"/>
+                                        </Grid>
+                                        <TextBlock x:Name="PlaylistDestinationText" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock x:Name="SelectedCountText" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <Button x:Name="DownloadSelectedButton" Click="DownloadSelectedButton_Click" Margin="0,0,8,0"/>
@@ -337,14 +573,14 @@
                 </Grid>
 
                 <!-- Side download list -->
-                <Border x:Name="ListPanel" Grid.Column="1" Width="330" Visibility="Collapsed"
+                <Border x:Name="ListPanel" Grid.Column="1" Width="345" Visibility="Collapsed"
                         Style="{StaticResource Card}" Padding="0" Margin="8,0,0,0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0" Margin="14,12,14,6">
+                        <StackPanel Grid.Row="0" Margin="14,12,14,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -355,7 +591,8 @@
                                 <Button x:Name="ListCloseButton" Grid.Column="1" Style="{StaticResource SecondaryButton}"
                                         MinWidth="0" Padding="10,5" Click="ToggleList_Click"/>
                             </Grid>
-                            <TextBlock x:Name="ListHint" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="ListHint" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,6"/>
+                            <ComboBox x:Name="JobsFilterCombo" MinHeight="34" FontSize="13" SelectionChanged="JobsFilterCombo_SelectionChanged"/>
                         </StackPanel>
                         <ListBox x:Name="JobsListBox" Grid.Row="1" ItemsSource="{Binding Jobs}"
                                  SelectionChanged="JobsListBox_SelectionChanged" KeyDown="JobsListBox_KeyDown" Padding="4,0,4,8"
@@ -372,10 +609,23 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
-                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,4"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding CategoryIcon}" FontSize="14" Margin="0,0,6,0"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                                            <TextBlock Text="{Binding CategoryLabel}" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
                                         <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" Height="6" BorderThickness="0"/>
                                         <Button Content="{Binding RemoveLabel}"
                                                 Click="RemoveJobButton_Click"

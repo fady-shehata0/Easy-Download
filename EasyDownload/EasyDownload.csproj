@@ -11,7 +11,7 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
     <FileVersion>$(Version).0</FileVersion>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <Product>إيزي داونلود - التنزيل السهل</Product>
@@ -19,7 +19,7 @@
     <Company>فادي شحاته (Fady Shehata)</Company>
     <Authors>فادي شحاته (Fady Shehata)</Authors>
     <Copyright>© 2026 فادي شحاته - Fady Shehata</Copyright>
-    <Description>إيزي داونلود - التنزيل السهل: برنامج تنزيل وسائط متعدد الصيغ (فيديو وصوت) يدعم العربية والإنجليزية وإمكانية الوصول</Description>
+    <Description>إيزي داونلود - مدير تنزيلات عام احترافي للملفات والمضغوطات والصور والمستندات والبرامج والوسائط، يدعم العربية والإنجليزية وإمكانية الوصول</Description>
     <RepositoryUrl>https://github.com/fady-shehata0/Easy-Download</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/fady-shehata0/Easy-Download</PackageProjectUrl>
