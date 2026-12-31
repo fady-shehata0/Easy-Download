@@ -1103,7 +1103,8 @@ public partial class MainWindow : Window
             isDirectFile: inspection.IsDirectFile,
             customFileName: customName,
             formatLabelOverride: inspection.IsDirectFile ? extLabel : null,
-            detectedMime: inspection.MimeType);
+            detectedMime: inspection.MimeType,
+            expectedBytes: inspection.FileSizeBytes);
     }
 
     private void AddDownloadJob(
@@ -1116,7 +1117,8 @@ public partial class MainWindow : Window
         bool isDirectFile = false,
         string customFileName = "",
         string? formatLabelOverride = null,
-        string detectedMime = "")
+        string detectedMime = "",
+        long? expectedBytes = null)
     {
         EnsureDownloadFolder();
         var resolvedCategory = category ?? (playlistMode
@@ -1156,6 +1158,7 @@ public partial class MainWindow : Window
             IsDirectFile = isDirectFile,
             CustomFileName = customFileName,
             DetectedMime = detectedMime,
+            ExpectedBytes = expectedBytes,
             CookiesBrowser = _cookiesBrowser,
             PlaylistMode = playlistMode,
             PlaylistItems = playlistItems
@@ -2447,6 +2450,7 @@ public partial class MainWindow : Window
                     PlaylistMode = saved.PlaylistMode,
                     OutputFolder = saved.OutputFolder,
                     BytesReceived = saved.BytesReceived,
+                    ExpectedBytes = saved.ExpectedBytes,
                     CookiesBrowser = saved.CookiesBrowser
                 };
                 _jobs.Add(job);

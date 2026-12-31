@@ -30,6 +30,7 @@ public sealed class DownloadJob : INotifyPropertyChanged
     private bool _isDirectFile;
     private long _bytesReceived;
     private long _totalBytes;
+    private long? _expectedBytes;
     private string _playlistItems = "";
     private bool _playlistMode;
     private string _cookiesBrowser = "none";
@@ -71,6 +72,7 @@ public sealed class DownloadJob : INotifyPropertyChanged
     public bool IsDirectFile { get => _isDirectFile; set => Set(ref _isDirectFile, value); }
     public long BytesReceived { get => _bytesReceived; set => Set(ref _bytesReceived, value); }
     public long TotalBytes { get => _totalBytes; set => Set(ref _totalBytes, value); }
+    public long? ExpectedBytes { get => _expectedBytes; set => Set(ref _expectedBytes, value); }
     public string PlaylistItems { get => _playlistItems; set => Set(ref _playlistItems, value); }
     public bool PlaylistMode { get => _playlistMode; set => Set(ref _playlistMode, value); }
     public string CookiesBrowser { get => _cookiesBrowser; set => Set(ref _cookiesBrowser, value); }

@@ -681,6 +681,14 @@ public sealed class DownloadService
         if (job.PauseRequested)
             throw new OperationCanceledException();
 
+        if (!HasProducedFile(finalPath, out var finalSize))
+            throw new IncompleteDownloadException(0, job.ExpectedBytes ?? 0);
+        if (job.ExpectedBytes is long expectedSize && !IsTransferComplete(finalSize, expectedSize))
+            throw new IncompleteDownloadException(finalSize, expectedSize);
+
+        job.BytesReceived = finalSize;
+        job.TotalBytes = finalSize;
+        job.DownloadedText = FormatBytes(finalSize);
         job.Progress = 100;
         job.ProgressText = "100%";
         job.RemainingText = "0";
@@ -807,23 +815,25 @@ public sealed class DownloadService
             }
         }
 
-        job.BytesReceived = existing;
-        job.DownloadedText = FormatBytes(existing);
-        if (total > 0)
+        // The transfer ended: verify it against every length we know before declaring success.
+        var produced = HasProducedFile(filePath, out var written);
+        var expected = total > 0 ? total : job.ExpectedBytes ?? 0;
+        job.BytesReceived = written;
+        job.DownloadedText = FormatBytes(written);
+        job.TotalBytes = expected > 0 ? expected : written;
+
+        if (!produced || (expected > 0 && !IsTransferComplete(written, expected)))
         {
-            job.TotalBytes = total;
-            job.Progress = Math.Min(100, existing * 100.0 / total);
+            job.Progress = expected > 0 ? Math.Min(99, written * 100.0 / expected) : 0;
             job.ProgressText = job.Progress.ToString("0.0", CultureInfo.InvariantCulture) + "%";
-            long rem = Math.Max(0, total - existing);
-            job.RemainingText = rem == 0 ? "0" : FormatBytes(rem);
+            job.RemainingText = expected > 0 ? FormatBytes(Math.Max(0, expected - written)) : L["Unknown"];
+            JobChanged?.Invoke(job);
+            throw new IncompleteDownloadException(written, expected);
         }
-        else
-        {
-            job.TotalBytes = existing;
-            job.Progress = 100;
-            job.ProgressText = "100%";
-            job.RemainingText = "0";
-        }
+
+        job.Progress = 100;
+        job.ProgressText = "100%";
+        job.RemainingText = "0";
         JobChanged?.Invoke(job);
     }
 
@@ -1129,6 +1139,28 @@ public sealed class DownloadService
     // Helpers
     // ---------------------------------------------------------------------
 
+    /// <summary>True when the bytes on disk satisfy every length we know about.</summary>
+    public static bool IsTransferComplete(long writtenBytes, long expectedBytes)
+        => writtenBytes > 0 && (expectedBytes <= 0 || writtenBytes >= expectedBytes);
+
+    /// <summary>True when the path holds a real, non-empty file.</summary>
+    public static bool HasProducedFile(string? path, out long length)
+    {
+        length = 0;
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return false;
+            length = info.Length;
+            return length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static string FormatBytes(long bytes)
     {
         if (bytes < 0) return "";
@@ -1148,5 +1180,12 @@ public sealed class DownloadService
     private sealed class EngineException(string technicalDetails) : Exception(technicalDetails)
     {
         public string TechnicalDetails { get; } = technicalDetails;
+    }
+
+    private sealed class IncompleteDownloadException(long received, long expected)
+        : Exception($"incomplete download: {received} of {expected} bytes")
+    {
+        public long Received { get; } = received;
+        public long Expected { get; } = expected;
     }
 }

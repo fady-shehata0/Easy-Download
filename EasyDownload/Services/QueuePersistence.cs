@@ -15,6 +15,7 @@ public sealed class PersistedDownloadJob
     public bool PlaylistMode { get; init; }
     public string OutputFolder { get; init; } = "";
     public long BytesReceived { get; init; }
+    public long? ExpectedBytes { get; init; }
     public string CookiesBrowser { get; init; } = "none";
     public FileCategory Category { get; init; } = FileCategory.Other;
     public string CustomFileName { get; init; } = "";
@@ -40,6 +41,7 @@ public static class QueuePersistence
                 PlaylistMode = job.PlaylistMode,
                 OutputFolder = job.OutputFolder,
                 BytesReceived = job.BytesReceived,
+                ExpectedBytes = job.ExpectedBytes,
                 CookiesBrowser = job.CookiesBrowser,
                 Category = job.Category,
                 CustomFileName = job.CustomFileName,

@@ -207,4 +207,38 @@ public sealed class GeneralDownloaderTests
             File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData(100, 100, true)]
+    [InlineData(40, 100, false)]
+    [InlineData(0, 0, false)]
+    [InlineData(100, 0, true)]
+    public void DownloadService_IsTransferComplete_RejectsShortFiles(long written, long expected, bool complete)
+        => Assert.Equal(complete, DownloadService.IsTransferComplete(written, expected));
+
+    [Fact]
+    public void QueuePersistence_RoundTripsExpectedBytes()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var jobs = new[]
+            {
+                new DownloadJob
+                {
+                    Url = "https://example.com/a.zip",
+                    State = JobState.Paused,
+                    ExpectedBytes = 123456789
+                }
+            };
+            QueuePersistence.Save(path, jobs);
+            var loaded = QueuePersistence.Load(path);
+            Assert.Single(loaded);
+            Assert.Equal(123456789, loaded[0].ExpectedBytes);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
