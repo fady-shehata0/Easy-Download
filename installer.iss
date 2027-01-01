@@ -30,7 +30,7 @@ VersionInfoCopyright=Copyright (C) 2026 Fady Shehata
 DefaultDirName={autopf}\Easy Download
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-LicenseFile=LICENSE.txt
+LicenseFile=LICENSE-en.txt
 OutputDir=installer-output
 OutputBaseFilename=EasyDownload-Setup-{#MyAppVersion}
 SetupIconFile=EasyDownload\Assets\app.ico
@@ -48,8 +48,8 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"; LicenseFile: "LICENSE-ar.txt"
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "LICENSE-en.txt"
 
 [CustomMessages]
 arabic.DesktopIcon=إنشاء اختصار على سطح المكتب
@@ -62,11 +62,17 @@ english.ProgramOnTheWeb=Project page on GitHub
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
+[Registry]
+Root: HKCU; Subkey: "Software\EasyDownload"; ValueType: string; ValueName: "InstallerLanguage"; ValueData: "arabic"; Languages: arabic; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\EasyDownload"; ValueType: string; ValueName: "InstallerLanguage"; ValueData: "english"; Languages: english; Flags: uninsdeletevalue
+
 [Files]
 Source: "dist-csharp\EasyDownload.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist-csharp\yt-dlp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist-csharp\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE-ar.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE-en.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "third-party-licenses\FFmpeg-LICENSE.txt"; DestDir: "{app}\third-party-licenses"; Flags: ignoreversion
 Source: "third-party-licenses\yt-dlp-LICENSE.txt"; DestDir: "{app}\third-party-licenses"; Flags: ignoreversion
 

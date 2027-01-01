@@ -1,0 +1,90 @@
+<Window x:Class="EasyDownload.Views.DownloadsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:EasyDownload.Controls"
+        Title="Downloads" Width="980" Height="680" MinHeight="460" MinWidth="720"
+        Icon="/Assets/app.ico"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBackgroundBrush}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" Padding="22,16">
+            <StackPanel>
+                <TextBlock x:Name="HeaderTitle" Foreground="White" FontSize="22" FontWeight="Bold"/>
+                <TextBlock x:Name="HeaderSubtitle" Foreground="#E6F2FB" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrushSoft}"
+                BorderThickness="0,1,0,0" Padding="16,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <controls:LiveTextBlock x:Name="BrowserStatus" Grid.Column="0" LiveSetting="Polite"
+                                        Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap"
+                                        VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <Button x:Name="CloseButton" Grid.Column="1" Click="Close_Click" MinWidth="110" IsCancel="True"/>
+            </Grid>
+        </Border>
+
+        <TabControl x:Name="Tabs" Margin="16" SelectionChanged="Tabs_SelectionChanged">
+            <!-- Folders tree: Right expands a folder, Left collapses it -->
+            <TabItem x:Name="FoldersTab">
+                <TreeView x:Name="FoldersTree" BorderThickness="0" Padding="8"
+                          Background="{DynamicResource CardBrush}"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          KeyboardNavigation.TabNavigation="Once"
+                          SelectedItemChanged="FoldersTree_SelectedItemChanged"
+                          KeyDown="FoldersTree_KeyDown"
+                          ContextMenuOpening="FoldersTree_ContextMenuOpening">
+                    <TreeView.ItemContainerStyle>
+                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                            <Setter Property="IsExpanded" Value="{Binding Expanded, Mode=TwoWay}"/>
+                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
+                            <Setter Property="IsTabStop" Value="False"/>
+                            <Setter Property="Padding" Value="4,3"/>
+                        </Style>
+                    </TreeView.ItemContainerStyle>
+                    <TreeView.ItemTemplate>
+                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                            <TextBlock Text="{Binding Display}" FontSize="14"
+                                       Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                        </HierarchicalDataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>
+            </TabItem>
+
+            <!-- All downloads: flat list, actions from right-click or the Application key -->
+            <TabItem x:Name="AllDownloadsTab">
+                <ListBox x:Name="DownloadsList" BorderThickness="0" Padding="8"
+                         Background="{DynamicResource CardBrush}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         KeyboardNavigation.DirectionalNavigation="Contained"
+                         SelectionChanged="DownloadsList_SelectionChanged"
+                         KeyDown="DownloadsList_KeyDown"
+                         PreviewMouseRightButtonDown="DownloadsList_PreviewMouseRightButtonDown"
+                         ContextMenuOpening="DownloadsList_ContextMenuOpening">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
+                            <Setter Property="IsTabStop" Value="True"/>
+                            <Setter Property="Margin" Value="2,2"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"
+                                           Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding AccessibleName}" FontSize="12"
+                                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

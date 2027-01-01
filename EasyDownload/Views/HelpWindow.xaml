@@ -29,12 +29,52 @@
         </Border>
 
         <TabControl x:Name="Tabs" Margin="16" SelectionChanged="Tabs_SelectionChanged">
-            <!-- How to use -->
+            <!-- How to use: one list item per line so screen readers can move line by line -->
             <TabItem x:Name="HowToTab">
-                <TextBox x:Name="HowToText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Padding="16"
-                         FontSize="14" Background="{DynamicResource CardBrush}"
-                         />
+                <ListBox x:Name="HowToList" BorderThickness="0" Padding="8"
+                         Background="{DynamicResource CardBrush}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         KeyboardNavigation.DirectionalNavigation="Contained"
+                         SelectionChanged="LineList_SelectionChanged"
+                         KeyDown="LineList_KeyDown">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Text}"/>
+                            <Setter Property="IsTabStop" Value="True"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"
+                                       Foreground="{DynamicResource TextBrush}"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </TabItem>
+
+            <!-- Keyboard shortcuts -->
+            <TabItem x:Name="ShortcutsTab">
+                <ListBox x:Name="ShortcutsList" BorderThickness="0" Padding="8"
+                         Background="{DynamicResource CardBrush}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         KeyboardNavigation.DirectionalNavigation="Contained"
+                         SelectionChanged="LineList_SelectionChanged"
+                         KeyDown="LineList_KeyDown">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Text}"/>
+                            <Setter Property="IsTabStop" Value="True"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"
+                                       Foreground="{DynamicResource TextBrush}"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </TabItem>
 
             <!-- About -->
@@ -137,10 +177,26 @@
 
             <!-- License -->
             <TabItem x:Name="LicenseTab">
-                <TextBox x:Name="LicenseText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Padding="16"
-                         FontSize="14" Background="{DynamicResource CardBrush}"
-                         />
+                <ListBox x:Name="LicenseList" BorderThickness="0" Padding="8"
+                         Background="{DynamicResource CardBrush}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         KeyboardNavigation.DirectionalNavigation="Contained"
+                         SelectionChanged="LineList_SelectionChanged"
+                         KeyDown="LineList_KeyDown">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Text}"/>
+                            <Setter Property="IsTabStop" Value="True"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"
+                                       Foreground="{DynamicResource TextBrush}"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </TabItem>
         </TabControl>
     </DockPanel>

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace EasyDownload.Services;
@@ -21,6 +22,13 @@ public static class FileNaming
         }
     }
 
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
     public static string Sanitize(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
@@ -28,20 +36,28 @@ public static class FileNaming
         foreach (var c in Path.GetInvalidFileNameChars())
             sanitized = sanitized.Replace(c, '_');
         sanitized = Regex.Replace(sanitized, @"\s+", " ").Trim().TrimEnd('.', ' ');
-        if (sanitized.Length > 150) sanitized = sanitized[..150].TrimEnd();
+        if (sanitized.Length > 150)
+        {
+            sanitized = string.Concat(sanitized.EnumerateRunes().Take(150).Select(r => r.ToString()));
+            sanitized = sanitized.TrimEnd('.', ' ');
+        }
+        var firstDot = sanitized.IndexOf('.');
+        var stem = firstDot >= 0 ? sanitized[..firstDot] : sanitized;
+        if (ReservedDeviceNames.Contains(stem))
+            sanitized = "_" + sanitized;
         return sanitized;
     }
 
     public static string UniquePath(string path)
     {
-        if (!File.Exists(path)) return path;
+        if (!File.Exists(path) && !Directory.Exists(path)) return path;
         var directory = Path.GetDirectoryName(path) ?? ".";
         var baseName = Path.GetFileNameWithoutExtension(path);
         var extension = Path.GetExtension(path);
         for (var index = 1; index < 10_000; index++)
         {
             var candidate = Path.Combine(directory, $"{baseName} ({index}){extension}");
-            if (!File.Exists(candidate)) return candidate;
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
         }
         return Path.Combine(directory, $"{baseName}_{Guid.NewGuid():N}{extension}");
     }

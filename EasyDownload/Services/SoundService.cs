@@ -105,10 +105,13 @@ public sealed class SoundService
     private readonly object _lock = new();
     private readonly Dictionary<string, byte[]> _resourceCache = new(StringComparer.OrdinalIgnoreCase);
     private SoundSettings _settings = CreateDefaultSettings();
+    private Task _playbackChain = Task.CompletedTask;
+    private int _pendingSounds;
+    private const int MaxQueuedSounds = 3;
 
     public SoundSettings Settings
     {
-        get { lock (_lock) return _settings; }
+        get { lock (_lock) return _settings.Clone(); }
         set
         {
             lock (_lock)
@@ -243,10 +246,21 @@ public sealed class SoundService
             }
         }
 
-        if (wait)
-            Run();
-        else
-            _ = Task.Run(Run);
+        // Play one sound at a time so event sounds never overlap into noise. Waiting callers are
+        // queued too (never run PlaySync on the WPF UI thread, which would freeze the window).
+        lock (_lock)
+        {
+            if (!wait && _pendingSounds >= MaxQueuedSounds) return;
+            _pendingSounds++;
+            _playbackChain = _playbackChain.ContinueWith(_ =>
+            {
+                try { Run(); }
+                finally
+                {
+                    lock (_lock) _pendingSounds--;
+                }
+            }, TaskScheduler.Default);
+        }
     }
 
     private byte[]? LoadWavBytes(string soundId, string customPath)

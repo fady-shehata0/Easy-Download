@@ -1,5 +1,16 @@
 # سجل التغييرات | Changelog
 
+## 2.6.0 — 2027-01-01
+
+### Modern electronic sounds (Windows)
+- Replaced all 14 built-in event sounds with new 44.1 kHz stereo electronic sounds: warm pads, FM bells, plucks, air sweeps, and soft reverb tails, mastered to an even level.
+- Kept all preset IDs, filenames, per-event tabs, volume scaling, and sequential playback.
+
+### Review fixes
+- Closing from **File → Exit** or the tray menu now asks for confirmation and cancels active downloads before exit, instead of skipping the normal exit flow.
+- The **All downloads** window now shows history statuses in the current app language and rebuilds folder branches cleanly after removing a job.
+- Added **Remove from list** to the tree context menu for active jobs.
+
 ## 2.5.0 — 2027-01-01
 
 ### Event Sounds (Windows)

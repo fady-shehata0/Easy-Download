@@ -52,10 +52,11 @@ public partial class SettingsWindow : Window
     public string AnnounceProgress { get; private set; }
     public string CookiesBrowser { get; private set; }
     public bool SkipQueueRestore { get; private set; }
+    public bool RunInBackground { get; private set; }
     public SoundSettings SoundsSettings { get; private set; }
 
     public SettingsWindow(AppLanguage language, string folder, bool autoStart, bool autoOrganizeByCategory, bool keepHistory, string formatKey, bool darkTheme, bool checkUpdates, bool clipboardLinkCapture,
-        string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null, SoundSettings? sounds = null)
+        string announceProgress, string cookiesBrowser, bool skipQueueRestore, Action clearClipboardHistory, Func<bool>? downloadActive = null, SoundSettings? sounds = null, bool runInBackground = true)
     {
         InitializeComponent();
         // Keep the dialog inside the work area on small or scaled screens.
@@ -77,6 +78,7 @@ public partial class SettingsWindow : Window
         AnnounceProgress = announceProgress;
         CookiesBrowser = cookiesBrowser;
         SkipQueueRestore = skipQueueRestore;
+        RunInBackground = runInBackground;
         DarkTheme = darkTheme;
         _clearClipboardHistory = clearClipboardHistory;
         _downloadActive = downloadActive;
@@ -92,6 +94,7 @@ public partial class SettingsWindow : Window
         AutoOrganizeCheck.IsChecked = autoOrganizeByCategory;
         AutoStartCheck.IsChecked = autoStart;
         KeepHistoryCheck.IsChecked = keepHistory;
+        RunInBackgroundCheck.IsChecked = runInBackground;
         CheckUpdatesCheck.IsChecked = checkUpdates;
         ClipboardLinkCaptureCheck.IsChecked = clipboardLinkCapture;
         ThemeCheck.IsChecked = darkTheme;
@@ -304,6 +307,8 @@ public partial class SettingsWindow : Window
         AutoStartCheck.Content = L["SettingsAutoStart"];
         KeepHistoryCheck.Content = L["SettingsKeepHistory"];
         SkipQueueRestoreCheck.Content = L["SettingsRestoreQueue"];
+        RunInBackgroundCheck.Content = L["SettingsRunInBackground"];
+        RunInBackgroundNote.Text = L["SettingsRunInBackgroundNote"];
         SectionSoundsTitle.Text = L["SoundsSectionTitle"];
         SoundsNoteText.Text = L["SoundsNote"];
         SoundsMasterCheck.Content = L["SoundsMasterEnable"];
@@ -378,6 +383,9 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(AnnounceProgressCombo, L["SettingsAnnounceProgress"]);
         AutomationProperties.SetName(ClearClipboardHistoryButton, L["ClearClipboardHistory"]);
         AutomationProperties.SetName(SkipQueueRestoreCheck, L["SettingsRestoreQueue"]);
+        AutomationProperties.SetName(RunInBackgroundCheck, L["SettingsRunInBackground"]);
+        AutomationProperties.SetHelpText(RunInBackgroundCheck, L["SettingsRunInBackgroundNote"]);
+        AutomationProperties.SetName(SoundEventsTabs, L["SoundsSectionTitle"]);
         AutomationProperties.SetName(CookiesBrowserCombo, L["SettingsCookiesBrowser"]);
         ShowWelcomeButton.Content = L["SettingsShowWelcome"];
         AutomationProperties.SetName(ShowWelcomeButton, L["SettingsShowWelcome"]);
@@ -634,20 +642,21 @@ public partial class SettingsWindow : Window
         AnnounceProgress = (AnnounceProgressCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "every10";
         CookiesBrowser = (CookiesBrowserCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "none";
         SkipQueueRestore = SkipQueueRestoreCheck.IsChecked == true;
+        RunInBackground = RunInBackgroundCheck.IsChecked == true;
         SoundsSettings = SoundService.Normalize(_soundDraft);
         DialogResult = true;
     }
 
     private void BuildSoundRows()
     {
-        SoundEventsPanel.Children.Clear();
+        SoundEventsTabs.Items.Clear();
         _soundRows.Clear();
         var secondaryStyle = (Style)FindResource("SecondaryButton");
 
         foreach (var ev in SoundService.AllEvents)
         {
             var eventLabel = L[SoundService.GetEventLocalizationKey(ev)];
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            var row = new Grid { Margin = new Thickness(8, 10, 8, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -715,8 +724,11 @@ public partial class SettingsWindow : Window
             browse.Click += (_, _) => PickCustomSound(ev);
 
             _soundRows[ev] = (enabled, combo, test, browse);
-            SoundEventsPanel.Children.Add(row);
+            var tab = new TabItem { Header = eventLabel, Content = row };
+            AutomationProperties.SetName(tab, eventLabel);
+            SoundEventsTabs.Items.Add(tab);
         }
+        if (SoundEventsTabs.Items.Count > 0) SoundEventsTabs.SelectedIndex = 0;
     }
 
     private void SyncSoundControls()
@@ -761,6 +773,7 @@ public partial class SettingsWindow : Window
         if (tag == SoundService.CustomId && (string.IsNullOrWhiteSpace(cfg.CustomPath) || !File.Exists(cfg.CustomPath)))
         {
             PickCustomSound(ev);
+            return;
         }
         row.Browse.Visibility = tag == SoundService.CustomId ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -34,7 +34,9 @@ public sealed class DownloadService
         var handler = new HttpClientHandler
         {
             AllowAutoRedirect = true,
-            AutomaticDecompression = DecompressionMethods.All
+            // Keep raw bytes so Content-Length, Range offsets and Content-Range always describe
+            // the bytes written to disk (compressed transfers break ranged resume).
+            AutomaticDecompression = DecompressionMethods.None
         };
         var h = new HttpClient(handler) { Timeout = TimeSpan.FromHours(6) };
         h.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
@@ -55,6 +57,13 @@ public sealed class DownloadService
         job.PauseRequested = false;
         job.Error = "";
         job.TechnicalError = "";
+        job.BytesReceived = 0;
+        job.TotalBytes = 0;
+        job.Progress = 0;
+        job.ProgressText = "0%";
+        job.SpeedText = "";
+        job.RemainingText = "";
+        job.DownloadedText = "";
         var ct = job.Cts.Token;
         try
         {
@@ -76,7 +85,7 @@ public sealed class DownloadService
 
             await DownloadDirectAsync(job, uri, ct);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             if (job.PauseRequested)
             {
@@ -87,12 +96,28 @@ public sealed class DownloadService
             {
                 if (!string.IsNullOrWhiteSpace(job.FilePath))
                 {
-                    DeleteWithPartials(job.FilePath);
+                    DeleteWithPartials(job.FilePath, job.OutputFolder);
                     job.FilePath = "";
                 }
+                job.BytesReceived = 0;
+                job.Progress = 0;
+                job.ProgressText = "0%";
+                job.SpeedText = "";
+                job.RemainingText = "";
                 SetState(job, JobState.Canceled, L["StatusCanceled"]);
                 Notify(job, L.Format("CancelMsgDetail", job.Name));
             }
+        }
+        catch (OperationCanceledException ex)
+        {
+            // HttpClient timeout (not user cancellation): treat as a normal failure and keep
+            // the partial file so the download can resume later.
+            var friendly = ErrorTranslator.Translate("timed out", L);
+            job.TechnicalError = ex.Message;
+            job.Error = friendly;
+            ErrorLogService.Instance.LogError("Download", job.Name, friendly, ex.ToString(), job.Url);
+            SetState(job, JobState.Failed, L["StatusFailed"] + ": " + friendly);
+            Notify(job, L.Format("FailedMsgDetail", job.Name, friendly));
         }
         catch (Exception ex)
         {
@@ -226,7 +251,12 @@ public sealed class DownloadService
                 var fileName = ExtractFileNameFromResponse(uri, resp);
                 return new HttpProbeInfo(true, fileName, mime, length, supportsResume, null);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException)
+            {
+                lastError = "timed out";
+                if (method == HttpMethod.Head) continue;
+            }
             catch (Exception ex)
             {
                 lastError = ex.Message;
@@ -458,6 +488,10 @@ public sealed class DownloadService
                      "--dump-single-json", "--skip-download", "--", url })
             startInfo.ArgumentList.Add(arg);
         using var process = new Process { StartInfo = startInfo };
+        using var reg = ct.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+        });
         try
         {
             process.Start();
@@ -473,7 +507,11 @@ public sealed class DownloadService
                 await FillMissingDurationsAsync(ytDlp, url, metadata, ct).ConfigureAwait(false);
             return metadata;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            throw;
+        }
         catch { return null; }
     }
 
@@ -542,28 +580,37 @@ public sealed class DownloadService
         foreach (var arg in new[] { "--ignore-config", "--no-warnings", "--skip-download", "--print", "%(id)s|%(duration)s",
                      "--playlist-items", "1-50", "--", url })
             startInfo.ArgumentList.Add(arg);
+        using var process = new Process { StartInfo = startInfo };
+        using var reg = timeout.Token.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+        });
         try
         {
-            using var process = Process.Start(startInfo);
-            if (process == null) return;
+            if (!process.Start()) return;
             var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var output = await outputTask.ConfigureAwait(false);
             await errorTask.ConfigureAwait(false);
             if (process.ExitCode != 0) return;
-            var durations = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(line => line.Split('|', 2))
-                .Where(parts => parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                .ToDictionary(parts => parts[0], parts => double.Parse(parts[1], CultureInfo.InvariantCulture), StringComparer.Ordinal);
+            var durations = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var parts = line.Split('|', 2);
+                if (parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                    durations[parts[0]] = seconds;
+            }
             foreach (var entry in metadata.Entries.Where(entry => !entry.DurationSeconds.HasValue && durations.ContainsKey(entry.Id)))
                 entry.DurationSeconds = durations[entry.Id];
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
         }
         catch (OperationCanceledException)
         {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
             throw;
         }
     }
@@ -613,15 +660,24 @@ public sealed class DownloadService
             try
             {
                 var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                if ((int)response.StatusCode >= 500 && attempt < 3)
+                var code = (int)response.StatusCode;
+                var retryableStatus = code is 408 or 429 ||
+                    (code >= 500 && code is not 501 and not 505);
+                if (retryableStatus && attempt < 3)
                 {
+                    var delay = response.Headers.RetryAfter?.Delta
+                        ?? (response.Headers.RetryAfter?.Date is DateTimeOffset date ? date - DateTimeOffset.UtcNow : (TimeSpan?)null)
+                        ?? TimeSpan.FromSeconds(Math.Pow(2, attempt - 1));
+                    if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
+                    if (delay > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromSeconds(30);
                     response.Dispose();
                     Notify(job, L.Format("RetryingDownload", attempt, 3));
-                    await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct).ConfigureAwait(false);
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
                     continue;
                 }
                 return response;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) when (RetryPolicy.ShouldRetry(ex, attempt))
             {
                 lastError = ex;
@@ -651,7 +707,7 @@ public sealed class DownloadService
             if (mediaType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
                 return Tools.FindYtDlp() != null;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { }
 
         return false;
@@ -670,7 +726,8 @@ public sealed class DownloadService
         Directory.CreateDirectory(folder);
 
         string finalPath;
-        if (!string.IsNullOrWhiteSpace(job.FilePath) && File.Exists(job.FilePath))
+        if (!string.IsNullOrWhiteSpace(job.FilePath) && File.Exists(job.FilePath) &&
+            IsPathInside(job.FilePath, folder))
         {
             finalPath = job.FilePath;
         }
@@ -688,7 +745,11 @@ public sealed class DownloadService
                     name = custom;
                 }
             }
-            finalPath = FileNaming.UniquePath(Path.Combine(folder, name));
+            var safeName = FileNaming.Sanitize(name);
+            if (string.IsNullOrWhiteSpace(safeName)) safeName = "download";
+            finalPath = FileNaming.UniquePath(Path.Combine(folder, safeName));
+            if (!IsPathInside(finalPath, folder))
+                finalPath = FileNaming.UniquePath(Path.Combine(folder, "download"));
         }
 
         job.Name = Path.GetFileName(finalPath);
@@ -720,35 +781,36 @@ public sealed class DownloadService
         fallback = FileNaming.Sanitize(fallback);
         if (string.IsNullOrWhiteSpace(fallback)) fallback = "download";
 
-        try
+        string? mime = null;
+        foreach (var method in new[] { HttpMethod.Head, HttpMethod.Get })
         {
-            using var req = new HttpRequestMessage(HttpMethod.Head, uri);
-            using var resp = await ProbeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (resp.IsSuccessStatusCode)
+            try
             {
-                var cd = resp.Content.Headers.ContentDisposition;
-                var cdName = cd?.FileNameStar ?? cd?.FileName;
-                if (!string.IsNullOrWhiteSpace(cdName))
+                using var req = new HttpRequestMessage(method, uri);
+                if (method == HttpMethod.Get) req.Headers.Range = new RangeHeaderValue(0, 0);
+                using var resp = await ProbeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.PartialContent) continue;
+                mime = resp.Content.Headers.ContentType?.MediaType;
+
+                var remoteName = ExtractFileNameFromResponse(uri, resp);
+                if (!string.IsNullOrWhiteSpace(remoteName))
                 {
-                    var decodedName = cd?.FileNameStar != null ? FileNaming.DecodeContentDispositionName(cdName) : cdName;
-                    var safe = FileNaming.Sanitize(decodedName.Trim('"', '\'', ' '));
+                    var safe = FileNaming.Sanitize(remoteName);
                     if (!string.IsNullOrWhiteSpace(safe) && Path.HasExtension(safe)) return safe;
+                    if (!string.IsNullOrWhiteSpace(safe))
+                    {
+                        var mimeExt = ExtensionFromMime(mime);
+                        return mimeExt != null ? safe + mimeExt : safe;
+                    }
                 }
-
-                var fromUri = Uri.UnescapeDataString(Path.GetFileName(uri.LocalPath));
-                var safeUri = FileNaming.Sanitize(fromUri);
-                if (!string.IsNullOrWhiteSpace(safeUri) && Path.HasExtension(safeUri)) return safeUri;
-
-                var ext = ExtensionFromMime(resp.Content.Headers.ContentType?.MediaType);
-                if (ext != null) return (string.IsNullOrWhiteSpace(safeUri) ? fallback : safeUri) + ext;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch { }
         }
-        catch (OperationCanceledException) { throw; }
-        catch { }
 
         if (!Path.HasExtension(fallback))
         {
-            var ext = ExtensionFromMime(null);
+            var ext = ExtensionFromMime(mime);
             if (ext != null) fallback += ext;
         }
         return fallback;
@@ -774,7 +836,7 @@ public sealed class DownloadService
             if (existing > 0)
             {
                 // The partial file does not belong to the current remote file: throw it away and start over.
-                DeleteWithPartials(filePath);
+                DeleteWithPartials(filePath, job.OutputFolder);
                 job.BytesReceived = 0;
                 job.TotalBytes = 0;
                 await DownloadToFileAsync(job, url, filePath, ct).ConfigureAwait(false);
@@ -785,13 +847,27 @@ public sealed class DownloadService
         if (resume.Action == ResumeAction.Append)
         {
             // Never append when the server answered for another offset or another version of the file.
+            var etag = response.Headers.ETag;
+            var strongEtagMatches = etag is { IsWeak: false } &&
+                !string.IsNullOrWhiteSpace(job.ResumeETag) &&
+                string.Equals(job.ResumeETag, etag.Tag, StringComparison.Ordinal);
+            var lastModifiedMatches = job.ResumeLastModified is DateTimeOffset saved &&
+                response.Content.Headers.LastModified is DateTimeOffset current &&
+                saved == current;
             if (!RangeStartsAt(existing, response.Content.Headers.ContentRange?.From)
-                || !ValidatorMatches(job.ResumeETag, response.Headers.ETag?.Tag))
-                resume = new ResumeDecision(ResumeAction.StartOver, 0);
+                || (!strongEtagMatches && !lastModifiedMatches))
+            {
+                // The server sent a different partial range; request the whole file from byte 0.
+                DeleteWithPartials(filePath, job.OutputFolder);
+                job.BytesReceived = 0;
+                job.TotalBytes = 0;
+                await DownloadToFileAsync(job, url, filePath, ct).ConfigureAwait(false);
+                return;
+            }
         }
         else
         {
-            job.ResumeETag = response.Headers.ETag?.Tag;
+            job.ResumeETag = response.Headers.ETag is { IsWeak: false } strong ? strong.Tag : null;
             job.ResumeLastModified = response.Content.Headers.LastModified;
         }
         if (resume.Action == ResumeAction.Completed)
@@ -809,9 +885,11 @@ public sealed class DownloadService
         bool isPartial = resume.Action == ResumeAction.Append;
         if (!isPartial) existing = 0;
 
-        long total = response.Content.Headers.ContentLength.HasValue
-            ? (isPartial ? existing + response.Content.Headers.ContentLength.Value : response.Content.Headers.ContentLength.Value)
-            : -1;
+        long total = -1;
+        if (isPartial && response.Content.Headers.ContentRange?.Length is long fullLength && fullLength > 0)
+            total = fullLength;
+        else if (response.Content.Headers.ContentLength.HasValue)
+            total = isPartial ? existing + response.Content.Headers.ContentLength.Value : response.Content.Headers.ContentLength.Value;
 
         job.TotalBytes = total;
         job.BytesReceived = existing;
@@ -933,12 +1011,17 @@ public sealed class DownloadService
             }
         }
         if (!string.IsNullOrWhiteSpace(cookiesBrowser) && !cookiesBrowser.Equals("none", StringComparison.OrdinalIgnoreCase))
-            args.AddRange(new[] { "--cookies-from-browser", cookiesBrowser });
+        {
+            var browser = cookiesBrowser.Trim().ToLowerInvariant();
+            if (browser is "edge" or "chrome" or "firefox")
+                args.AddRange(new[] { "--cookies-from-browser", browser });
+        }
         if (playlistMode)
         {
             args.Add("--yes-playlist");
-            if (!string.IsNullOrWhiteSpace(playlistItems))
-                args.AddRange(new[] { "--playlist-items", playlistItems });
+            if (!string.IsNullOrWhiteSpace(playlistItems) &&
+                Regex.IsMatch(playlistItems, @"^[0-9,\-\s:]+$"))
+                args.AddRange(new[] { "--playlist-items", playlistItems.Trim() });
         }
         else args.Add("--no-playlist");
         args.AddRange(new[] { "--", url });
@@ -969,8 +1052,9 @@ public sealed class DownloadService
             startInfo.ArgumentList.Add(arg);
 
         var destinations = new List<string>();
-        var errors = new List<string>();
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
         string? finalPath = null;
+        var alreadyExisted = false;
         double maxProgress = 0;
 
         using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
@@ -1006,9 +1090,21 @@ public sealed class DownloadService
                     JobChanged?.Invoke(job);
                 }
             }
+            else if (line.StartsWith("[download] ", StringComparison.OrdinalIgnoreCase) &&
+                     line.Contains("has already been downloaded", StringComparison.OrdinalIgnoreCase))
+            {
+                var path = ExtractAlreadyDownloadedPath(line);
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    alreadyExisted = true;
+                    finalPath = path;
+                    job.FilePath = path;
+                    job.Name = Path.GetFileName(path);
+                    JobChanged?.Invoke(job);
+                }
+            }
             else if (line.Contains("Merging formats into", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("[ExtractAudio] Destination:", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("[download] ", StringComparison.OrdinalIgnoreCase) && line.Contains("has already been downloaded", StringComparison.OrdinalIgnoreCase))
+                     line.StartsWith("[ExtractAudio] Destination:", StringComparison.OrdinalIgnoreCase))
             {
                 job.Status = line.Contains("Merging formats", StringComparison.OrdinalIgnoreCase)
                     ? L["StatusMerging"]
@@ -1024,14 +1120,14 @@ public sealed class DownloadService
             }
             else if (line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
             {
-                errors.Add(line.Trim());
+                errors.Enqueue(line.Trim());
             }
         };
         process.ErrorDataReceived += (_, e) =>
         {
             if (string.IsNullOrEmpty(e.Data)) return;
             var line = e.Data.Trim();
-            if (line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase)) errors.Add(line);
+            if (line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase)) errors.Enqueue(line);
         };
 
         if (!process.Start()) throw new InvalidOperationException(L["ToolMissing"]);
@@ -1049,7 +1145,7 @@ public sealed class DownloadService
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
             try { await process.WaitForExitAsync(CancellationToken.None); } catch { }
-            CleanupOnCancel(job, destinations, finalPath);
+            CleanupOnCancel(job, destinations, finalPath, alreadyExisted);
             throw;
         }
 
@@ -1058,7 +1154,7 @@ public sealed class DownloadService
 
         if (ct.IsCancellationRequested)
         {
-            CleanupOnCancel(job, destinations, finalPath);
+            CleanupOnCancel(job, destinations, finalPath, alreadyExisted);
             throw new OperationCanceledException(ct);
         }
 
@@ -1154,26 +1250,67 @@ public sealed class DownloadService
         return null;
     }
 
-    private static void CleanupOnCancel(DownloadJob job, List<string> destinations, string? finalPath)
+    private static string? ExtractAlreadyDownloadedPath(string line)
+    {
+        var marker = "has already been downloaded";
+        var idx = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx > 0)
+        {
+            var prefix = line[..idx].Trim();
+            if (prefix.StartsWith("[download]", StringComparison.OrdinalIgnoreCase))
+                prefix = prefix["[download]".Length..].Trim();
+            return prefix.Trim('"', ' ');
+        }
+        return ExtractPath(line);
+    }
+
+    private static bool IsPathInside(string path, string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(folder)) return false;
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var fullFolder = Path.GetFullPath(folder);
+            if (!Path.IsPathFullyQualified(fullPath) || !Path.IsPathFullyQualified(fullFolder)) return false;
+            var prefix = fullFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void CleanupOnCancel(DownloadJob job, List<string> destinations, string? finalPath, bool alreadyExisted)
     {
         if (job.PauseRequested) return; // paused: keep partial files for resume
 
         lock (destinations)
         {
-            foreach (var dest in destinations) DeleteWithPartials(dest);
+            foreach (var dest in destinations) DeleteWithPartials(dest, job.OutputFolder);
         }
-        if (!string.IsNullOrWhiteSpace(finalPath)) DeleteWithPartials(finalPath);
-        if (!string.IsNullOrWhiteSpace(job.FilePath)) DeleteWithPartials(job.FilePath);
+        if (!alreadyExisted && !string.IsNullOrWhiteSpace(finalPath))
+            DeleteWithPartials(finalPath, job.OutputFolder);
+        if (!string.IsNullOrWhiteSpace(job.FilePath))
+            DeleteWithPartials(job.FilePath, job.OutputFolder);
         job.FilePath = "";
     }
 
-    private static void DeleteWithPartials(string path)
+    private static void DeleteWithPartials(string path, string? ownedFolder = null)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(path)) return;
-            foreach (var candidate in new[] { path, path + ".part", path + ".ytdl" })
+            if (ownedFolder != null && !IsPathInside(path, ownedFolder)) return;
+            foreach (var candidate in new[] { path, path + ".part", path + ".ytdl", path + ".temp" })
                 if (File.Exists(candidate)) File.Delete(candidate);
+            var directory = Path.GetDirectoryName(path);
+            var baseName = Path.GetFileName(path);
+            if (!string.IsNullOrWhiteSpace(directory) && !string.IsNullOrWhiteSpace(baseName) && Directory.Exists(directory))
+            {
+                foreach (var extra in Directory.EnumerateFiles(directory, baseName + ".*.part"))
+                    File.Delete(extra);
+            }
         }
         catch { }
     }
@@ -1182,7 +1319,7 @@ public sealed class DownloadService
     {
         if (!string.IsNullOrWhiteSpace(job.FilePath))
         {
-            DeleteWithPartials(job.FilePath);
+            DeleteWithPartials(job.FilePath, job.OutputFolder);
             job.FilePath = "";
         }
     }
@@ -1199,11 +1336,13 @@ public sealed class DownloadService
     public static bool RangeStartsAt(long existingBytes, long? rangeFrom)
         => rangeFrom is null || rangeFrom == existingBytes;
 
-    /// <summary>No validator on either side means we cannot prove the file changed.</summary>
+    /// <summary>Appending is only safe when a validator is present on both sides and matches exactly.</summary>
     public static bool ValidatorMatches(string? expected, string? actual)
-        => string.IsNullOrWhiteSpace(expected)
-           || string.IsNullOrWhiteSpace(actual)
-           || string.Equals(expected, actual, StringComparison.Ordinal);
+    {
+        if (string.IsNullOrWhiteSpace(expected) || string.IsNullOrWhiteSpace(actual))
+            return true;
+        return string.Equals(expected, actual, StringComparison.Ordinal);
+    }
 
     private static bool TryBuildIfRange(DownloadJob job, out RangeConditionHeaderValue condition)
     {

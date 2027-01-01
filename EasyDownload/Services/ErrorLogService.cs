@@ -116,9 +116,13 @@ public sealed class ErrorLogService
             try
             {
                 Directory.CreateDirectory(_logDirectory);
-                File.WriteAllText(_jsonPath, "[]");
+                AtomicFile.WriteAllText(_jsonPath, "[]");
+                foreach (var file in Directory.EnumerateFiles(_logDirectory, "*.log"))
+                {
+                    try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         LogsCleared?.Invoke();
     }
@@ -140,7 +144,7 @@ public sealed class ErrorLogService
         }
         var dir = Path.GetDirectoryName(destinationPath);
         if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(destinationPath, sb.ToString(), Encoding.UTF8);
+        AtomicFile.WriteAllText(destinationPath, sb.ToString(), Encoding.UTF8);
     }
 
     public static string FormatEntry(ErrorLogEntry entry)
@@ -167,7 +171,7 @@ public sealed class ErrorLogService
             foreach (var file in Directory.EnumerateFiles(_logDirectory, "*.log"))
                 if (File.GetCreationTimeUtc(file) < cutoff) File.Delete(file);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
@@ -179,16 +183,24 @@ public sealed class ErrorLogService
         try
         {
             if (!File.Exists(_jsonPath)) return;
-            var items = JsonSerializer.Deserialize<List<ErrorLogEntry>>(File.ReadAllText(_jsonPath));
+            var text = AtomicFile.ReadAllTextWithBackup(_jsonPath, out _);
+            if (text is null) return;
+            var items = JsonSerializer.Deserialize<List<ErrorLogEntry>>(text);
             if (items != null)
             {
                 _entries.Clear();
                 _entries.AddRange(items.OrderByDescending(e => e.Timestamp).Take(MaxEntries));
             }
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _entries.Clear();
+            // Keep the corrupt file for inspection instead of silently discarding it.
+            try
+            {
+                var corrupt = _jsonPath + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+                if (File.Exists(_jsonPath) && !File.Exists(corrupt)) File.Copy(_jsonPath, corrupt);
+            }
+            catch { }
         }
     }
 
@@ -197,9 +209,9 @@ public sealed class ErrorLogService
         try
         {
             Directory.CreateDirectory(_logDirectory);
-            File.WriteAllText(_jsonPath, JsonSerializer.Serialize(_entries, JsonOptions));
+            AtomicFile.WriteAllText(_jsonPath, JsonSerializer.Serialize(_entries, JsonOptions));
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
         }
     }
@@ -212,7 +224,7 @@ public sealed class ErrorLogService
             var logPath = Path.Combine(_logDirectory, $"easy-download-{entry.Timestamp.ToLocalTime():yyyy-MM-dd}.log");
             File.AppendAllText(logPath, FormatEntry(entry) + Environment.NewLine + Environment.NewLine);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }

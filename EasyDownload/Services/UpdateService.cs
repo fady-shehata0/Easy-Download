@@ -25,12 +25,20 @@ public sealed class UpdateInfo
 public sealed class UpdateService
 {
     private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient DownloadHttp = CreateDownloadClient();
 
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyDownload/" + AppInfo.Version + " (Windows)");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    private static HttpClient CreateDownloadClient()
+    {
+        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyDownload/" + AppInfo.Version + " (Windows)");
         return client;
     }
 
@@ -77,6 +85,7 @@ public sealed class UpdateService
             var latest = NormalizeVersion(tag);
             var releaseUrl = GetString(root, "html_url");
             if (string.IsNullOrWhiteSpace(releaseUrl)) releaseUrl = AppInfo.ReleasesUrl;
+            if (!IsTrustedReleaseUrl(releaseUrl)) releaseUrl = AppInfo.ReleasesUrl;
             var notes = GetString(root, "body");
 
             string? installerUrl = null;
@@ -90,11 +99,18 @@ public sealed class UpdateService
                     if (string.IsNullOrWhiteSpace(url)) continue;
                     if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                     {
-                        checksumUrl = url;
+                        if (IsTrustedDownloadUrl(url)) checksumUrl = url;
                         continue;
                     }
                 }
-                installerUrl = FindSetupAssetUrl(assets);
+                installerUrl = FindSetupAssetUrl(assets, latest);
+                if (installerUrl != null && !IsTrustedDownloadUrl(installerUrl))
+                    return new UpdateInfo
+                    {
+                        CurrentVersion = AppInfo.Version,
+                        ReleaseUrl = releaseUrl,
+                        Error = "untrusted-url"
+                    };
             }
 
             var available = CompareVersions(latest, AppInfo.Version) > 0;
@@ -137,30 +153,63 @@ public sealed class UpdateService
         }
     }
 
+    public static bool IsTrustedDownloadUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps) return false;
+        var host = uri.Host;
+        return host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsTrustedReleaseUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme == Uri.UriSchemeHttps && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task DownloadFileAsync(string url, string destinationPath, IProgress<(long Received, long? Total)>? progress, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        var tempPath = destinationPath + ".part";
+        if (!IsTrustedDownloadUrl(url))
+            throw new InvalidOperationException("Refusing to download update from an untrusted URL.");
+        var directory = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        var tempPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            using var response = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength;
             await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            await using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
             var buffer = new byte[81920];
             long received = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+            while (true)
             {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                idle.CancelAfter(TimeSpan.FromSeconds(60));
+                int read;
+                try
+                {
+                    read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), idle.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException("The update download stalled.");
+                }
+                if (read <= 0) break;
                 await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 received += read;
                 progress?.Report((received, total));
             }
 
-            target.Close();
-            if (File.Exists(destinationPath)) File.Delete(destinationPath);
-            File.Move(tempPath, destinationPath);
+            if (total is long expectedLength && received != expectedLength)
+                throw new IOException($"Update download incomplete: received {received} of {expectedLength} bytes.");
+            await target.FlushAsync(ct).ConfigureAwait(false);
+            await target.DisposeAsync().ConfigureAwait(false);
+            File.Move(tempPath, destinationPath, overwrite: true);
         }
         catch
         {
@@ -185,27 +234,38 @@ public sealed class UpdateService
 
     public static string? ParseExpectedSha256(string checksumFileText, string installerFileName)
     {
+        var wanted = Path.GetFileName((installerFileName ?? "").Trim());
+        if (string.IsNullOrWhiteSpace(wanted)) return null;
         foreach (var line in checksumFileText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
         {
             var parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 2) continue;
-            if (string.Equals(parts[^1].TrimStart('*'), installerFileName, StringComparison.OrdinalIgnoreCase))
-                return parts[0];
+            var hash = parts[0].Trim();
+            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit)) continue;
+            var name = string.Join(" ", parts.Skip(1)).Trim().TrimStart('*').Replace('\\', '/');
+            var candidate = Path.GetFileName(name);
+            if (string.Equals(candidate, wanted, StringComparison.OrdinalIgnoreCase))
+                return hash;
         }
         return null;
     }
 
-    public static string? FindSetupAssetUrl(JsonElement assets)
+    public static string? FindSetupAssetUrl(JsonElement assets, string? latestVersion = null)
     {
         if (assets.ValueKind != JsonValueKind.Array) return null;
+        var expected = string.IsNullOrWhiteSpace(latestVersion)
+            ? null
+            : $"EasyDownload-Setup-{latestVersion.Trim().TrimStart('v', 'V')}.exe";
         foreach (var asset in assets.EnumerateArray())
         {
             var name = GetString(asset, "name");
             var url = GetString(asset, "browser_download_url");
-            if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase) &&
-                name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(url))
-                return url;
+            if (string.IsNullOrWhiteSpace(url)) continue;
+            var matches = expected != null
+                ? string.Equals(name, expected, StringComparison.OrdinalIgnoreCase)
+                : name.Contains("Setup", StringComparison.OrdinalIgnoreCase) &&
+                  name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            if (matches) return url;
         }
         return null;
     }

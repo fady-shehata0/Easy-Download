@@ -1,0 +1,16 @@
+Easy Download - Simple Downloading — License Agreement
+
+Developer: Fady Shehata
+Blog: https://eng-fadyshehata.blogspot.com/
+Facebook: https://fb.com/fady.shehata.eg
+Telegram: https://t.me/fady_shehata
+GitHub: https://github.com/fady-shehata0/Easy-Download
+
+1) This software is licensed for personal, non-commercial use on computers you own or manage.
+2) The software is provided "AS IS" without warranties of any kind, express or implied. The developer is not liable for any direct or indirect damages arising from its use.
+3) You may not resell or redistribute this software as a commercial product without the developer's written permission.
+4) You must respect intellectual property and copyright laws for any content you download. You are solely responsible for ensuring you have the right to download that content.
+5) Bundled helper tools: yt-dlp (Unlicense) and FFmpeg (GPL/LGPL depending on the build) are subject to their own licenses listed on their official websites.
+6) By using this software you agree to the terms of this license.
+
+Copyright © 2026 Fady Shehata. All rights reserved.

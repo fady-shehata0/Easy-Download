@@ -71,6 +71,8 @@ public sealed class YtDlpEngineService
         }
         if (string.IsNullOrWhiteSpace(engineUrl) || string.IsNullOrWhiteSpace(checksumUrl))
             throw new YtDlpChecksumMissingException();
+        if (!UpdateService.IsTrustedDownloadUrl(engineUrl) || !UpdateService.IsTrustedDownloadUrl(checksumUrl))
+            throw new InvalidOperationException("Untrusted yt-dlp release URL.");
         return new YtDlpReleaseInfo
         {
             Version = version,
@@ -172,14 +174,27 @@ public sealed class YtDlpEngineService
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        using var process = Process.Start(start);
-        if (process == null) return "";
-        var outputTask = process.StandardOutput.ReadToEndAsync(ct);
-        var errorTask = process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct).ConfigureAwait(false);
-        var output = (await outputTask.ConfigureAwait(false)).Trim();
-        await errorTask.ConfigureAwait(false);
-        return process.ExitCode == 0 ? output : "";
+        using var process = new Process { StartInfo = start };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var reg = timeout.Token.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+        });
+        try
+        {
+            if (!process.Start()) return "";
+            var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var output = (await outputTask.ConfigureAwait(false)).Trim();
+            await errorTask.ConfigureAwait(false);
+            return process.ExitCode == 0 ? output : "";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return "";
+        }
     }
 
     public static DateTime? GetLastUpdateDate(string targetPath)

@@ -88,6 +88,8 @@
                         <CheckBox x:Name="AutoOrganizeCheck" Margin="0,0,0,4" Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock x:Name="AutoOrganizeNote" Style="{StaticResource MutedText}" Margin="24,0,0,12"/>
                         <CheckBox x:Name="AutoStartCheck" Margin="0,0,0,10" Foreground="{DynamicResource TextBrush}"/>
+                        <CheckBox x:Name="RunInBackgroundCheck" Margin="0,0,0,2" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock x:Name="RunInBackgroundNote" Style="{StaticResource MutedText}" Margin="24,0,0,12"/>
                         <CheckBox x:Name="KeepHistoryCheck" Margin="0,0,0,10" Foreground="{DynamicResource TextBrush}"/>
                         <CheckBox x:Name="SkipQueueRestoreCheck" Foreground="{DynamicResource TextBrush}"/>
                     </StackPanel>
@@ -108,7 +110,8 @@
                             <TextBlock x:Name="SoundsVolumeValue" VerticalAlignment="Center" MinWidth="48"
                                        Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
                         </StackPanel>
-                        <StackPanel x:Name="SoundEventsPanel"/>
+                        <TabControl x:Name="SoundEventsTabs" MinHeight="150" Margin="0,0,0,4"
+                                    KeyboardNavigation.TabNavigation="Once"/>
                         <controls:LiveTextBlock x:Name="SoundsStatusText" LiveSetting="Polite" TextWrapping="Wrap"
                                                 Margin="0,8,0,0" Foreground="{DynamicResource TextBrush}" FontSize="13"/>
                         <Button x:Name="SoundsResetButton" Style="{StaticResource SecondaryButton}"

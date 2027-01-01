@@ -74,6 +74,14 @@ public partial class MainWindow : Window
     private bool _isUpdatingFormat;
     private bool _isDarkTheme;
     private bool _isFullScreen;
+    private bool _runInBackground = true;
+    private bool _allowExit;
+    private bool _exitRequested;
+    private bool _sessionEnding;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private System.Windows.Forms.ContextMenuStrip? _trayMenu;
+    private System.Windows.Forms.ToolStripMenuItem? _trayOpenItem;
+    private System.Windows.Forms.ToolStripMenuItem? _trayExitItem;
     private WindowState _prevWindowState = WindowState.Normal;
     private WindowStyle _prevWindowStyle = WindowStyle.SingleBorderWindow;
     private ResizeMode _prevResizeMode = ResizeMode.CanResize;
@@ -111,6 +119,7 @@ public partial class MainWindow : Window
         ErrorLogService.Instance.LogsCleared += OnErrorLogsCleared;
         _queue = new DownloadQueue(RunQueueJobAsync);
         SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
+        Application.Current.SessionEnding += Current_SessionEnding;
     }
 
     private void OnErrorLogChanged(ErrorLogEntry _)
@@ -118,6 +127,12 @@ public partial class MainWindow : Window
 
     private void OnErrorLogsCleared()
         => Dispatcher.BeginInvoke(RefreshDashboardStats);
+
+    private void Current_SessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        _sessionEnding = true;
+        _allowExit = true;
+    }
 
     private void OpenFile_Click(object sender, RoutedEventArgs e) => OpenFile(_selectedJob);
 
@@ -171,6 +186,7 @@ public partial class MainWindow : Window
         UpdateDownloadActions();
         RefreshDashboardStats();
         RebuildCategoryCards();
+        SaveQueue();
         Announce(L["JobRemoved"]);
     }
 
@@ -194,6 +210,7 @@ public partial class MainWindow : Window
         UpdateMenuStatusName();
         Announce(L["Ready"]);
         TryOfferClipboardLink();
+        EnsureTrayIcon();
         SoundService.Instance.Play(AppSoundEvent.AppOpen);
         if (_checkUpdates)
             _ = RunStartupUpdateCheckAsync();
@@ -206,10 +223,7 @@ public partial class MainWindow : Window
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_clipboardOfferUrl)) return;
-        _clipboardUrlsAsked.Remove(_clipboardOfferUrl);
-        _clipboardOfferUrl = "";
-        ClipboardBanner.Visibility = Visibility.Collapsed;
+        // Keep "asked" state to avoid nagging on every focus change; explicit Dismiss handles opt-out.
     }
 
     private void TryOfferClipboardLink()
@@ -232,17 +246,19 @@ public partial class MainWindow : Window
             // Invalid clipboard text is intentionally silent.
             return;
         }
-        if (ClipboardBanner.Visibility == Visibility.Visible || Keyboard.FocusedElement == UrlTextBox) return;
+        if (Keyboard.FocusedElement == UrlTextBox) return;
         var hash = ClipboardPolicy.Hash(text);
-        if (_clipboardHandledUrls.Contains(hash) || _clipboardUrlsAsked.Contains(text)) return;
+        if (_clipboardHandledUrls.Contains(hash) || _clipboardUrlsAsked.Contains(hash)) return;
 
         _clipboardOfferUrl = text;
-        _clipboardUrlsAsked.Add(text);
+        _clipboardUrlsAsked.Add(hash);
         ClipboardBanner.Visibility = Visibility.Visible;
         ClipboardBannerText.Text = L["ClipboardOfferText"];
         UseClipboardLinkButton.Content = L["ClipboardUseButton"];
+        DismissClipboardButton.Content = L["ClipboardDismissButton"];
         AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
         AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
+        AutomationProperties.SetName(DismissClipboardButton, L["ClipboardDismissButton"]);
         StatusText.Announce(L["ClipboardOfferText"]);
         SoundService.Instance.Play(AppSoundEvent.LinkCopied);
     }
@@ -262,6 +278,8 @@ public partial class MainWindow : Window
         SoundService.Instance.Play(AppSoundEvent.LinkPasted);
         SaveSettings();
     }
+
+    private void DismissClipboardButton_Click(object sender, RoutedEventArgs e) => IgnoreClipboardOffer();
 
     private void IgnoreClipboardOffer()
     {
@@ -299,8 +317,10 @@ public partial class MainWindow : Window
         MenuDownloads.Header = L["MenuDownloads"];
         MenuStatus.Header = L["MenuStatus"];
         MenuDownloadList.Header = L["MenuDownloadList"];
+        MenuAllDownloads.Header = L["MenuAllDownloads"];
         MenuHistory.Header = L["MenuHistory"];
         MenuErrorLog.Header = L["MenuErrorLog"];
+        MenuHideToTray.Header = L["MenuHideToTray"];
         MenuView.Header = L["MenuView"];
         MenuZoomIn.Header = L["MenuZoomIn"];
         MenuZoomOut.Header = L["MenuZoomOut"];
@@ -310,6 +330,7 @@ public partial class MainWindow : Window
         MenuFullscreen.Header = L["MenuFullscreen"];
         MenuHelp.Header = L["MenuHelp"];
         MenuHowTo.Header = L["MenuHowTo"];
+        MenuShortcuts.Header = L["MenuShortcuts"];
         MenuCheckUpdates.Header = L["MenuCheckUpdates"];
         MenuGithub.Header = L["MenuGithub"];
         MenuLicense.Header = L["MenuLicense"];
@@ -325,8 +346,10 @@ public partial class MainWindow : Window
         // Clipboard banner
         ClipboardBannerText.Text = L["ClipboardOfferText"];
         UseClipboardLinkButton.Content = L["ClipboardUseButton"];
+        DismissClipboardButton.Content = L["ClipboardDismissButton"];
         AutomationProperties.SetName(ClipboardBannerText, L["ClipboardOfferText"]);
         AutomationProperties.SetName(UseClipboardLinkButton, L["ClipboardUseButton"]);
+        AutomationProperties.SetName(DismissClipboardButton, L["ClipboardDismissButton"]);
 
         // Home & Verification
         HomeTitle.Text = L["HomeTitle"];
@@ -346,7 +369,7 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(CancelVerifyButton, L["Cancel"]);
         AutomationProperties.SetName(VerifyErrorLogButton, L["ViewErrorLog"]);
         AutomationProperties.SetName(StatsErrorsButton, L["ViewErrorLog"]);
-        AutomationProperties.SetName(HeaderErrorLogButton, L["ViewErrorLog"]);
+        UpdateTrayText();
 
         // Inspection view
         InspectTitle.Text = L["InspectTitle"];
@@ -571,14 +594,19 @@ public partial class MainWindow : Window
     {
         var active = _jobs.Count(j => j.State is JobState.Downloading or JobState.Resolving or JobState.Queued);
         var completed = _jobs.Count(j => j.State == JobState.Completed) +
-                        _history.Count(h => h.Status == L["StatusDone"] && _jobs.All(j => j.Url != h.Url));
+                        _history.Count(h => (h.StatusKey == "done" || string.Equals(h.Status, L["StatusDone"], StringComparison.Ordinal)) && _jobs.All(j => j.Url != h.Url));
         var errors = ErrorLogService.Instance.ErrorCount;
 
         StatsActiveText.Text = L.Format("StatsActive", active);
         StatsCompletedText.Text = L.Format("StatsCompleted", completed);
         StatsErrorsButton.Content = L.Format("StatsErrors", errors);
         StatsErrorsButton.SetResourceReference(Control.ForegroundProperty, errors > 0 ? "DangerBrush" : "TextBrush");
-        HeaderErrorLogButton.Content = errors > 0 ? $"⚠ {L["ErrorLogTitle"]} ({errors})" : $"📋 {L["ErrorLogTitle"]}";
+        AutomationProperties.SetName(StatsErrorsButton, L.Format("StatsErrors", errors));
+        if (StatsCompletedButton != null)
+        {
+            AutomationProperties.SetName(StatsCompletedButton, L.Format("StatsCompleted", completed));
+            AutomationProperties.SetHelpText(StatsCompletedButton, L["MenuAllDownloads"]);
+        }
     }
 
     private void RebuildCategoryCards()
@@ -663,6 +691,21 @@ public partial class MainWindow : Window
             else if (job.State == JobState.Paused) job.Status = L["StatusPaused"];
             else if (job.State == JobState.Completed) job.Status = L["StatusDone"];
             else if (job.State == JobState.Canceled) job.Status = L["StatusCanceled"];
+            else if (job.State == JobState.Failed)
+            {
+                var friendly = string.IsNullOrWhiteSpace(job.TechnicalError)
+                    ? job.Error
+                    : ErrorTranslator.Translate(job.TechnicalError, L);
+                if (!string.IsNullOrWhiteSpace(friendly))
+                {
+                    job.Error = friendly;
+                    job.Status = L["StatusFailed"] + ": " + friendly;
+                }
+                else
+                {
+                    job.Status = L["StatusFailed"];
+                }
+            }
             else if (job.State == JobState.Downloading) job.Status = L["StatusDownloading"] + " " + job.ProgressText;
         }
     }
@@ -1671,7 +1714,13 @@ public partial class MainWindow : Window
 
     private void MenuNewDownload_Click(object sender, RoutedEventArgs e) => ShowHome();
 
-    private void MenuExit_Click(object sender, RoutedEventArgs e) => Close();
+    private void MenuExit_Click(object sender, RoutedEventArgs e)
+    {
+        _exitRequested = true;
+        Close();
+    }
+
+    private void MenuHideToTray_Click(object sender, RoutedEventArgs e) => HideToTray();
 
     private void MenuStatus_Click(object sender, RoutedEventArgs e) => AnnounceStatusNow();
 
@@ -1702,6 +1751,101 @@ public partial class MainWindow : Window
 
     private void MenuErrorLog_Click(object sender, RoutedEventArgs e) => OpenErrorLog();
 
+    private void MenuAllDownloads_Click(object sender, RoutedEventArgs e) => OpenDownloadsBrowser();
+
+    private void StatsCompletedButton_Click(object sender, RoutedEventArgs e)
+    {
+        var latest = _jobs.Where(j => j.State == JobState.Completed && !string.IsNullOrWhiteSpace(j.FilePath) && File.Exists(j.FilePath))
+            .LastOrDefault();
+        if (latest != null)
+        {
+            OpenFile(latest);
+            return;
+        }
+
+        var historyEntry = _history.OrderByDescending(h => h.Date)
+            .FirstOrDefault(h => (h.StatusKey == "done" || h.Status.Contains("Done", StringComparison.OrdinalIgnoreCase) || h.Status.Contains("مكتمل", StringComparison.OrdinalIgnoreCase))
+                                 && !string.IsNullOrWhiteSpace(h.Folder) && !string.IsNullOrWhiteSpace(h.Name));
+        if (historyEntry != null)
+        {
+            var path = Path.Combine(historyEntry.Folder, historyEntry.Name);
+            try
+            {
+                if (File.Exists(path))
+                {
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                    return;
+                }
+                if (Directory.Exists(historyEntry.Folder))
+                {
+                    Process.Start(new ProcessStartInfo(historyEntry.Folder) { UseShellExecute = true });
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLogService.Instance.LogException(ex, "FileSystem", historyEntry.Name, historyEntry.Folder, L["OpenFileError"]);
+            }
+        }
+
+        OpenDownloadsBrowser();
+    }
+
+    private void OpenDownloadsBrowser()
+    {
+        EnsureDownloadFolder();
+        var entries = new List<DownloadEntry>();
+        foreach (var job in _jobs)
+        {
+            entries.Add(new DownloadEntry
+            {
+                Name = job.Name,
+                Url = job.Url,
+                Folder = job.OutputFolder,
+                FilePath = job.FilePath,
+                Status = job.Status,
+                CategoryLabel = job.CategoryLabel,
+                Job = job
+            });
+        }
+        foreach (var h in _history.OrderByDescending(x => x.Date))
+        {
+            if (_jobs.Any(j => string.Equals(j.Url, h.Url, StringComparison.Ordinal))) continue;
+            var path = string.IsNullOrWhiteSpace(h.Name) || string.IsNullOrWhiteSpace(h.Folder)
+                ? ""
+                : Path.Combine(h.Folder, h.Name);
+            FileCategory? cat = Enum.TryParse<FileCategory>(h.Category, out var parsed) ? parsed : null;
+            entries.Add(new DownloadEntry
+            {
+                Name = h.Name,
+                Url = h.Url,
+                Folder = h.Folder,
+                FilePath = File.Exists(path) ? path : "",
+                Status = h.DisplayStatus,
+                CategoryLabel = cat.HasValue ? L[FileCategorizer.GetLocalizationKey(cat.Value)] : "",
+                History = h
+            });
+        }
+        var window = new DownloadsWindow(entries, _downloadFolder, _autoOrganizeByCategory,
+            entry =>
+            {
+                if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri)) return;
+                FileCategory? cat = entry.Job?.Category;
+                if (cat == null && entry.History != null && Enum.TryParse<FileCategory>(entry.History.Category, out var parsed))
+                    cat = parsed;
+                AddDownloadJob(uri, playlistMode: false, name: entry.Name, category: cat,
+                    outputFolder: string.IsNullOrWhiteSpace(entry.Folder) ? null : entry.Folder);
+            },
+            entry =>
+            {
+                if (entry.Job != null) RemoveJob(entry.Job);
+            })
+        { Owner = this };
+        window.ShowDialog();
+        RefreshDashboardStats();
+        RebuildCategoryCards();
+    }
+
     private void OpenErrorLog()
     {
         var window = new ErrorLogWindow { Owner = this };
@@ -1711,9 +1855,11 @@ public partial class MainWindow : Window
 
     private void MenuHowTo_Click(object sender, RoutedEventArgs e) => OpenHelp(0);
 
-    private void MenuLicense_Click(object sender, RoutedEventArgs e) => OpenHelp(2);
+    private void MenuShortcuts_Click(object sender, RoutedEventArgs e) => OpenHelp(1);
 
-    private void MenuAbout_Click(object sender, RoutedEventArgs e) => OpenHelp(1);
+    private void MenuAbout_Click(object sender, RoutedEventArgs e) => OpenHelp(2);
+
+    private void MenuLicense_Click(object sender, RoutedEventArgs e) => OpenHelp(3);
 
     private void OpenHelp(int tab)
     {
@@ -1729,7 +1875,7 @@ public partial class MainWindow : Window
             announceProgress, _cookiesBrowser, _skipQueueRestore,
             () => { _clipboardHandledUrls.Clear(); SaveSettings(); },
             () => _jobs.Any(j => j.State == JobState.Resolving || j.State == JobState.Downloading || j.State == JobState.Paused),
-            SoundService.Instance.Settings.Clone())
+            SoundService.Instance.Settings.Clone(), _runInBackground)
         { Owner = this };
         if (dlg.ShowDialog() == true)
         {
@@ -1742,6 +1888,8 @@ public partial class MainWindow : Window
             _clipboardLinkCapture = dlg.ClipboardLinkCapture;
             _cookiesBrowser = dlg.CookiesBrowser;
             _skipQueueRestore = dlg.SkipQueueRestore;
+            _runInBackground = dlg.RunInBackground;
+            if (_runInBackground) EnsureTrayIcon(); else DisposeTray();
             _announceProgressStep = dlg.AnnounceProgress switch { "every25" => 25, "completeOnly" => 0, _ => 10 };
             SoundService.Instance.Settings = dlg.SoundsSettings;
             if (_isDarkTheme != dlg.DarkTheme)
@@ -1903,6 +2051,7 @@ public partial class MainWindow : Window
         SaveQueue();
         try
         {
+            _allowExit = true;
             Process.Start(new ProcessStartInfo(destination)
             {
                 UseShellExecute = true,
@@ -2010,6 +2159,42 @@ public partial class MainWindow : Window
             ToggleList_Click(sender, e);
             return;
         }
+        if (ctrl && key == Key.B)
+        {
+            e.Handled = true;
+            OpenDownloadsBrowser();
+            return;
+        }
+        if (ctrl && key == Key.H)
+        {
+            e.Handled = true;
+            MenuHistory_Click(sender, e);
+            return;
+        }
+        if (ctrl && key == Key.T)
+        {
+            e.Handled = true;
+            ToggleTheme();
+            return;
+        }
+        if (ctrl && key == Key.M)
+        {
+            e.Handled = true;
+            HideToTray();
+            return;
+        }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.S)
+        {
+            e.Handled = true;
+            ToggleSounds();
+            return;
+        }
+        if (key == Key.F2 && none)
+        {
+            e.Handled = true;
+            OpenHelp(1);
+            return;
+        }
         if (ctrl && key == Key.L)
         {
             e.Handled = true;
@@ -2047,8 +2232,10 @@ public partial class MainWindow : Window
 
     private void OnNotification(DownloadJob job, string message)
     {
+        if (_allowExit || Dispatcher.HasShutdownStarted) return;
         Dispatcher.BeginInvoke(() =>
         {
+            if (_allowExit || Dispatcher.HasShutdownStarted) return;
             AppendLog(message);
             if (job.State is JobState.Completed or JobState.Failed or JobState.Canceled or JobState.Paused)
                 AlertText.Announce(message);
@@ -2060,6 +2247,7 @@ public partial class MainWindow : Window
 
     private void OnJobChanged(DownloadJob job)
     {
+        if (_allowExit || Dispatcher.HasShutdownStarted) return;
         // Called from background threads many times per second: coalesce UI work into one flush.
         lock (_dirtyJobs)
         {
@@ -2067,11 +2255,19 @@ public partial class MainWindow : Window
             if (_uiFlushScheduled) return;
             _uiFlushScheduled = true;
         }
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FlushJobChanges));
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FlushJobChanges));
+        }
+        catch
+        {
+            lock (_dirtyJobs) _uiFlushScheduled = false;
+        }
     }
 
     private void FlushJobChanges()
     {
+        if (_allowExit || Dispatcher.HasShutdownStarted) return;
         List<DownloadJob> changed;
         lock (_dirtyJobs)
         {
@@ -2241,10 +2437,22 @@ public partial class MainWindow : Window
     // Settings, history, folder persistence
     // ---------------------------------------------------------------------
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        var active = _jobs.Where(j => j.State == JobState.Downloading || j.State == JobState.Resolving).ToList();
-        if (active.Count > 0)
+        if (_sessionEnding)
+        {
+            _allowExit = true;
+        }
+
+        if (!_allowExit && !_exitRequested && _runInBackground && _trayIcon != null && IsVisible)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
+        var active = _jobs.Where(j => j.State == JobState.Downloading || j.State == JobState.Resolving || j.State == JobState.Queued || j.State == JobState.Paused).ToList();
+        if (!_allowExit && !_sessionEnding && active.Any(j => j.State is JobState.Downloading or JobState.Resolving))
         {
             var answer = MessageBox.Show(this, L["ConfirmExit"], L["AppTitle"], MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes)
@@ -2252,20 +2460,42 @@ public partial class MainWindow : Window
                 e.Cancel = true;
                 return;
             }
-            foreach (var job in active) _service.Cancel(job);
         }
-        if (!string.IsNullOrWhiteSpace(_clipboardOfferUrl))
-            IgnoreClipboardOffer();
+
+        if (!_allowExit)
+        {
+            // first pass: cancel and let the async close continue once.
+            _allowExit = true;
+            e.Cancel = true;
+            foreach (var job in _jobs.Where(j => j.State is JobState.Downloading or JobState.Resolving or JobState.Queued or JobState.Paused).ToList())
+                _service.Cancel(job);
+            SaveSettings();
+            SaveQueue();
+            try
+            {
+                // Give active workers a short moment to observe cancellation and persist partial state.
+                await Task.Delay(350);
+            }
+            catch { }
+            try { SoundService.Instance.Play(AppSoundEvent.AppClose, wait: true); } catch { }
+            _ = Dispatcher.BeginInvoke(new Action(Close));
+            return;
+        }
+
         SaveSettings();
         SaveQueue();
-        SoundService.Instance.Play(AppSoundEvent.AppClose, wait: true);
         base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _allowExit = true;
+        DisposeTray();
+        _service.Notification -= OnNotification;
+        _service.JobChanged -= OnJobChanged;
         ErrorLogService.Instance.EntryAdded -= OnErrorLogChanged;
         ErrorLogService.Instance.LogsCleared -= OnErrorLogsCleared;
+        try { Application.Current.SessionEnding -= Current_SessionEnding; } catch { }
         try { _verifyCts?.Cancel(); _verifyCts?.Dispose(); } catch { }
         SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
         base.OnClosed(e);
@@ -2285,6 +2515,115 @@ public partial class MainWindow : Window
     private string SettingsPath => Path.Combine(AppDataDir, "settings.json");
     private string HistoryPath => Path.Combine(AppDataDir, "history.json");
 
+    private static AppLanguage? ReadInstallerLanguage()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\EasyDownload");
+            var value = key?.GetValue("InstallerLanguage") as string;
+            if (string.Equals(value, "english", StringComparison.OrdinalIgnoreCase)) return AppLanguage.English;
+            if (string.Equals(value, "arabic", StringComparison.OrdinalIgnoreCase)) return AppLanguage.Arabic;
+        }
+        catch { }
+        return null;
+    }
+
+    private void EnsureTrayIcon()
+    {
+        if (!_runInBackground) return;
+        if (_trayIcon != null)
+        {
+            UpdateTrayText();
+            return;
+        }
+        try
+        {
+            System.Drawing.Icon icon;
+            var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/EasyDownload;component/Assets/app.ico", UriKind.Absolute));
+            if (streamInfo != null)
+            {
+                using var stream = streamInfo.Stream;
+                icon = new System.Drawing.Icon(stream);
+            }
+            else
+            {
+                icon = System.Drawing.SystemIcons.Application;
+            }
+            _trayMenu = new System.Windows.Forms.ContextMenuStrip();
+            _trayOpenItem = new System.Windows.Forms.ToolStripMenuItem();
+            _trayOpenItem.Click += (_, _) => Dispatcher.Invoke(ShowFromTray);
+            _trayExitItem = new System.Windows.Forms.ToolStripMenuItem();
+            _trayExitItem.Click += (_, _) => Dispatcher.Invoke(() => { _exitRequested = true; Close(); });
+            _trayMenu.Items.Add(_trayOpenItem);
+            _trayMenu.Items.Add(_trayExitItem);
+            _trayIcon = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = icon,
+                ContextMenuStrip = _trayMenu,
+                Visible = true
+            };
+            _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
+            UpdateTrayText();
+        }
+        catch
+        {
+            _trayIcon = null;
+        }
+    }
+
+    private void DisposeTray()
+    {
+        if (_trayIcon != null)
+        {
+            try { _trayIcon.Visible = false; _trayIcon.Dispose(); } catch { }
+            _trayIcon = null;
+        }
+        if (_trayMenu != null)
+        {
+            try { _trayMenu.Dispose(); } catch { }
+            _trayMenu = null;
+        }
+        _trayOpenItem = null;
+        _trayExitItem = null;
+    }
+
+    private void UpdateTrayText()
+    {
+        if (_trayIcon == null) return;
+        try
+        {
+            _trayIcon.Text = L["AppShortName"];
+            if (_trayOpenItem != null) _trayOpenItem.Text = L["TrayOpen"];
+            if (_trayExitItem != null) _trayExitItem.Text = L["TrayExit"];
+        }
+        catch { }
+    }
+
+    private void HideToTray()
+    {
+        if (!_runInBackground || _trayIcon == null)
+        {
+            Announce(L["TrayUnavailable"]);
+            return;
+        }
+        Hide();
+        try
+        {
+            _trayIcon.ShowBalloonTip(2500, L["TrayBalloonTitle"], L["TrayBalloonText"], System.Windows.Forms.ToolTipIcon.Info);
+        }
+        catch { }
+    }
+
+    private void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        if (HomeView.Visibility == Visibility.Visible) UrlTextBox.Focus();
+    }
+
     private static string ExistingConfigFile(string fileName)
     {
         var current = Path.Combine(AppDataDir, fileName);
@@ -2295,37 +2634,47 @@ public partial class MainWindow : Window
 
     private void LoadSettings()
     {
+        var languageFromSettings = false;
         try
         {
             var path = ExistingConfigFile("settings.json");
-            if (File.Exists(path))
+            if (File.Exists(path) || File.Exists(path + ".bak"))
             {
-                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path));
-                if (s != null)
+                var text = AtomicFile.ReadAllTextWithBackup(path, out var readError);
+                if (text is null)
                 {
-                    _welcomeCompleted = s.FirstRunCompleted ?? true;
-                    if (!string.IsNullOrWhiteSpace(s.Folder)) _downloadFolder = s.Folder;
-                    if (s.Language == "en") L.Language = AppLanguage.English;
-                    else if (s.Language == "ar") L.Language = AppLanguage.Arabic;
-                    _autoStart = s.AutoStart ?? true;
-                    _autoOrganizeByCategory = s.AutoOrganizeByCategory ?? true;
-                    _keepHistory = s.KeepHistory ?? true;
-                    _checkUpdates = s.CheckUpdates ?? true;
-                    _clipboardLinkCapture = s.ClipboardLinkCapture ?? true;
-                    _isDarkTheme = s.DarkTheme ?? false;
-                    if (!string.IsNullOrWhiteSpace(s.Format) && FormatOptions.Any(o => o.Key == s.Format))
-                        _formatKey = s.Format;
-                    if (s.Zoom is double z) _zoom = Math.Clamp(z, MinZoom, MaxZoom);
-                    if (s.ClipboardHandledUrls != null)
-                        foreach (var hash in ClipboardPolicy.Normalize(s.ClipboardHandledUrls))
-                            _clipboardHandledUrls.Add(hash);
-                    _cookiesBrowser = string.IsNullOrWhiteSpace(s.CookiesBrowser) ? "none" : s.CookiesBrowser;
-                    _skipQueueRestore = s.SkipQueueRestore ?? false;
-                    _announceProgressStep = s.AnnounceProgress switch { "every25" => 25, "completeOnly" => 0, _ => 10 };
-                    _lastUpdateCheckUtc = s.LastUpdateCheckUtc;
-                    _lastKnownLatestVersion = s.LastKnownLatestVersion ?? "";
-                    _updateEtag = s.UpdateEtag ?? "";
-                    SoundService.Instance.Settings = SoundService.Normalize(s.Sounds);
+                    if (readError != null) ErrorLogService.Instance.LogException(readError, "Settings", "LoadSettings", path);
+                }
+                else
+                {
+                    var s = JsonSerializer.Deserialize<Settings>(text);
+                    if (s != null)
+                    {
+                        _welcomeCompleted = s.FirstRunCompleted ?? true;
+                        if (!string.IsNullOrWhiteSpace(s.Folder)) _downloadFolder = s.Folder;
+                        if (s.Language == "en") { L.Language = AppLanguage.English; languageFromSettings = true; }
+                        else if (s.Language == "ar") { L.Language = AppLanguage.Arabic; languageFromSettings = true; }
+                        _runInBackground = s.RunInBackground ?? true;
+                        _autoStart = s.AutoStart ?? true;
+                        _autoOrganizeByCategory = s.AutoOrganizeByCategory ?? true;
+                        _keepHistory = s.KeepHistory ?? true;
+                        _checkUpdates = s.CheckUpdates ?? true;
+                        _clipboardLinkCapture = s.ClipboardLinkCapture ?? true;
+                        _isDarkTheme = s.DarkTheme ?? false;
+                        if (!string.IsNullOrWhiteSpace(s.Format) && FormatOptions.Any(o => o.Key == s.Format))
+                            _formatKey = s.Format;
+                        if (s.Zoom is double z) _zoom = Math.Clamp(z, MinZoom, MaxZoom);
+                        if (s.ClipboardHandledUrls != null)
+                            foreach (var hash in ClipboardPolicy.Normalize(s.ClipboardHandledUrls))
+                                _clipboardHandledUrls.Add(hash);
+                        _cookiesBrowser = string.IsNullOrWhiteSpace(s.CookiesBrowser) ? "none" : s.CookiesBrowser;
+                        _skipQueueRestore = s.SkipQueueRestore ?? false;
+                        _announceProgressStep = s.AnnounceProgress switch { "every25" => 25, "completeOnly" => 0, _ => 10 };
+                        _lastUpdateCheckUtc = s.LastUpdateCheckUtc;
+                        _lastKnownLatestVersion = s.LastKnownLatestVersion ?? "";
+                        _updateEtag = s.UpdateEtag ?? "";
+                        SoundService.Instance.Settings = SoundService.Normalize(s.Sounds);
+                    }
                 }
             }
             else
@@ -2333,7 +2682,12 @@ public partial class MainWindow : Window
                 _welcomeCompleted = false;
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Settings", "LoadSettings", SettingsPath);
+        }
+        if (!languageFromSettings && ReadInstallerLanguage() is AppLanguage installerLanguage)
+            L.Language = installerLanguage;
         EnsureDownloadFolder();
     }
 
@@ -2341,8 +2695,6 @@ public partial class MainWindow : Window
     {
         try
         {
-            var dir = Path.GetDirectoryName(SettingsPath)!;
-            Directory.CreateDirectory(dir);
             var s = new Settings
             {
                 Folder = _downloadFolder,
@@ -2363,11 +2715,15 @@ public partial class MainWindow : Window
                 LastKnownLatestVersion = _lastKnownLatestVersion,
                 UpdateEtag = _updateEtag,
                 FirstRunCompleted = _welcomeCompleted,
+                RunInBackground = _runInBackground,
                 Sounds = SoundService.Instance.Settings.Clone()
             };
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Settings", "SaveSettings", SettingsPath);
+        }
     }
 
     private void LoadHistory()
@@ -2375,34 +2731,61 @@ public partial class MainWindow : Window
         try
         {
             var path = ExistingConfigFile("history.json");
-            if (!File.Exists(path)) return;
-            var items = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(path));
-            if (items != null) _history.AddRange(items);
+            if (!File.Exists(path) && !File.Exists(path + ".bak")) return;
+            var text = AtomicFile.ReadAllTextWithBackup(path, out var error);
+            if (text is null)
+            {
+                if (error != null) ErrorLogService.Instance.LogException(error, "Settings", "LoadHistory", path);
+                return;
+            }
+            var items = JsonSerializer.Deserialize<List<HistoryEntry>>(text);
+            if (items != null)
+            {
+                foreach (var item in items)
+                {
+                    if (string.IsNullOrWhiteSpace(item.StatusKey))
+                    {
+                        if (string.Equals(item.Status, "Completed", StringComparison.OrdinalIgnoreCase) ||
+                            item.Status.Contains("Done", StringComparison.OrdinalIgnoreCase) ||
+                            item.Status.Contains("مكتمل", StringComparison.OrdinalIgnoreCase))
+                            item.StatusKey = "done";
+                        else if (!string.IsNullOrWhiteSpace(item.Status))
+                            item.StatusKey = "failed";
+                    }
+                }
+                _history.AddRange(items);
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Settings", "LoadHistory", HistoryPath);
+        }
     }
 
     private void SaveHistory()
     {
         try
         {
-            var dir = Path.GetDirectoryName(HistoryPath)!;
-            Directory.CreateDirectory(dir);
             var trimmed = _history.OrderByDescending(h => h.Date).Take(500).ToList();
-            File.WriteAllText(HistoryPath, JsonSerializer.Serialize(trimmed, new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.WriteAllText(HistoryPath, JsonSerializer.Serialize(trimmed, new JsonSerializerOptions { WriteIndented = true }));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ErrorLogService.Instance.LogException(ex, "Settings", "SaveHistory", HistoryPath);
+        }
     }
 
     private void AddHistory(DownloadJob job)
     {
         if (!_keepHistory) return;
+        var failedStatus = string.IsNullOrWhiteSpace(job.Error) ? L["StatusFailed"] : L["StatusFailed"] + ": " + job.Error;
         _history.Add(new HistoryEntry
         {
             Date = DateTime.Now,
             Name = job.Name,
             Url = job.Url,
-            Status = job.State == JobState.Completed ? L["StatusDone"] : (string.IsNullOrWhiteSpace(job.Error) ? L["StatusFailed"] : L["StatusFailed"] + ": " + job.Error),
+            StatusKey = job.State == JobState.Completed ? "done" : "failed",
+            Status = job.State == JobState.Completed ? L["StatusDone"] : failedStatus,
             Folder = job.OutputFolder,
             Category = job.Category.ToString()
         });
@@ -2431,6 +2814,7 @@ public partial class MainWindow : Window
         public DateTime? LastUpdateCheckUtc { get; set; }
         public string? LastKnownLatestVersion { get; set; }
         public string? UpdateEtag { get; set; }
+        public bool? RunInBackground { get; set; }
         public SoundSettings? Sounds { get; set; }
     }
 
